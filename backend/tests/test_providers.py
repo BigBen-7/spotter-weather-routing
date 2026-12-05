@@ -83,6 +83,7 @@ def test_routing_request_uses_truck_mode_and_never_sends_cargo_weight():
     assert params["travelMode"] == "truck"
     assert params["vehicleCommercial"] == "true"
     assert params["maxAlternatives"] == "2"
+    assert params.get_list("avoid") == ["borderCrossings"]
     assert params["departAt"] == "2026-03-01T12:00:00+00:00"
     assert params.get_list("extendedRouteRepresentation") == ["distance", "travelTime"]
     assert {"country", "travelMode"} <= set(params.get_list("sectionType"))
@@ -95,6 +96,7 @@ def test_routing_departs_now_when_unspecified():
     tomtom, _ = make(fake)
     tomtom.truck_routes((40, -100), (41, -100), None)
     assert fake.requests[0].url.params["departAt"] == "now"
+    assert fake.requests[0].url.params.get_list("avoid") == ["borderCrossings"]
 
 
 def test_route_parsing():

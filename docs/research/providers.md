@@ -8,6 +8,11 @@
   `pointIndex`, `distanceInMeters`, `travelTimeInSeconds`; `sectionType` including `country`
   (alpha-3 `countryCode`) and `travelMode` (`other` where the requested mode is unavailable).
   No restriction-notice field is documented. The docs recommend the newer Orbis APIs.
+- Same page (last edit 2026.08.07): `avoid` is repeatable and accepts `borderCrossings`,
+  which avoids crossing country borders. It is described as something the calculation should
+  try to avoid, so it is not a guarantee. No restriction on combining it with
+  `travelMode=truck`, `maxAlternatives`, `departAt` or `sectionType` is stated. It cannot be
+  limited to particular borders.
 - [Orbis Routing v3](https://docs.tomtom.com/routing-api/documentation/tomtom-orbis-maps/v3/calculate-route):
   no truck travel mode found.
 - [Geocode v2](https://docs.tomtom.com/search-api/documentation/geocoding-service/geocode):

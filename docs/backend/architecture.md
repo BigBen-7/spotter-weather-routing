@@ -33,7 +33,8 @@ HTTP request
 
 1. Geocode origin and destination; reject anything outside the contiguous US.
 2. Resolve the origin time zone (Open-Meteo, `timezone=auto`) and convert departure to UTC.
-3. Request one truck route plus two alternatives from TomTom.
+3. Request one truck route plus two alternatives from TomTom, asking it to avoid country
+   border crossings (`avoid=borderCrossings`).
 4. Build each route's distance/time lookup, place checkpoints and compute ETAs.
 5. Collect the unique checkpoint locations across all routes and fetch one shared hourly
    forecast window: departure to the later of departure + 48 h and the last arrival,
@@ -57,6 +58,11 @@ geometry but has no ETAs, is Unknown and cannot be recommended.
 rounds later). Rain, showers, snowfall and gusts describe the hour ending at the timestamp:
 the first timestamp at or after the ETA is used. Liquid rain is rain plus showers. A one-hour
 accumulation in inches is the rate in inches per hour.
+
+**Geography.** Two layers. The routing request asks TomTom to avoid border crossings, which
+is a preference and not a guarantee. Every returned route is then judged by the countries
+TomTom reports for it: Canada is allowed with a `cross_border` notice and the usual
+complete-weather rule; Mexico, any other country or no country data excludes the route.
 
 **Risk miles.** Each checkpoint represents the road nearest to it; boundaries are halfway
 between neighbours. Each mile falls in exactly one of Low, Moderate, High, Severe, No Travel

@@ -206,6 +206,9 @@ class TomTomClient:
         params = [
             ("travelMode", "truck"),
             ("vehicleCommercial", "true"),
+            # Advisory only, and it covers every border including Canada's. The countries
+            # of each returned route are still checked.
+            ("avoid", "borderCrossings"),
             ("maxAlternatives", str(MAX_ALTERNATIVES)),
             ("departAt", depart_at.isoformat(timespec="seconds") if depart_at else "now"),
             ("traffic", "true"),

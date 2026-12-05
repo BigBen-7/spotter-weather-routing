@@ -53,7 +53,7 @@ Change `departure_time` to a time within the next two weeks; forecasts reach abo
 | `OPEN_METEO_CALLS_PER_MINUTE` / `_HOUR` / `_DAY` | No | `550` / `4800` / `9500` | Pacing budgets. One location counts as one call. |
 | `OPEN_METEO_MAX_WAIT_SECONDS` | No | `90` | Longest a weather batch waits for budget. |
 | `ROUTE_ANALYSIS_RATE_LIMIT` | No | `10/min` | Analysis requests per client IP (`/s`, `/min`, `/hour`, `/day`). |
-| `TRUSTED_PROXY_COUNT` | Behind a proxy | `0` | Proxies that append to `X-Forwarded-For`. `render.yaml` sets `1`. |
+| `TRUSTED_PROXY_COUNT` | No | `0` | Position of the client in `X-Forwarded-For`, counted from the end. `0` ignores the header. Set only after [checking](#verify-the-rate-limit). |
 | `PROVIDER_TIMEOUT_SECONDS` | No | `20` | Per provider request. |
 | `GEOCODE_MIN_CONFIDENCE` | No | `0.6` | Weaker geocoding matches are rejected. |
 
@@ -74,20 +74,33 @@ root describes the service.
 
 ### Verify the rate limit
 
-Render does not document its forwarding headers, so check this once after deploying. Empty
-requests are rejected as invalid but still count, and use no provider quota. Replace
-`<service>`, then run:
+Render does not document its forwarding headers, so `TRUSTED_PROXY_COUNT` is not set and the
+header is ignored. All users may then share one limit. Find the right value once after
+deploying:
+
+1. Temporarily add this to the gunicorn start command, which logs the connecting address and
+   the forwarding header:
+   `--access-logformat '%(h)s xff="%({x-forwarded-for}i)s" %(s)s'`
+2. From a machine whose public IP you know, send one request with a forged header:
+
+```bash
+curl -s -X POST https://<service>.onrender.com/api/v1/route-analyses -H 'Content-Type: application/json' -H 'X-Forwarded-For: 198.51.100.1' -d '{}'
+```
+
+3. In the log, find your real IP in `xff` and count its position from the end (last is `1`).
+   Set `TRUSTED_PROXY_COUNT` to that number, but only if the forged address appears to its
+   left. If your IP is missing, or the position varies between requests, leave it unset.
+4. Remove the log format again: these logs contain client IP addresses.
+5. Check the result. These empty requests are invalid but still count, and use no provider
+   quota:
 
 ```bash
 for i in $(seq 1 12); do curl -s -o /dev/null -w '%{http_code}\n' -X POST https://<service>.onrender.com/api/v1/route-analyses -H 'Content-Type: application/json' -H "X-Forwarded-For: 198.51.100.$i" -d '{}'; done
 ```
 
-- Expected: ten `400`, then `429`. If all twelve are `400`, either the header is spoofable or
-  requests are not being identified consistently.
-- Straight afterwards, send the same request from a different network (for example a phone off
-  Wi-Fi). It should return `400`. A `429` means unrelated clients share one address.
-
-If either check fails, log the header Render actually sends and adjust `TRUSTED_PROXY_COUNT`.
+- Expected: ten `400`, then `429`.
+- Straight afterwards, one request from a different network (for example a phone off Wi-Fi)
+  should return `400`. A `429` means unrelated clients share one address.
 
 Keep **one gunicorn worker process** and one instance: weather quota pacing and rate-limit
 counters are held in process memory. Concurrency comes from threads.

@@ -12,10 +12,9 @@
   established that TomTom results may be shown on a MapLibre/OpenFreeMap map, or what
   attribution they need. See [attribution and terms](../research/attribution-and-terms.md).
 - **Client address behind Render.** Render's documentation does not describe
-  `X-Forwarded-For`. `TRUSTED_PROXY_COUNT=1` is an assumption to verify after deploying
-  ([how](../../backend/README.md#verify-the-rate-limit)). If the last entry is a shared proxy
-  address, unrelated users will share one limit. If Render passes a client's header through
-  without adding to it, the limit can be bypassed.
+  `X-Forwarded-For`, so `TRUSTED_PROXY_COUNT` is left at `0` and the header is ignored. The
+  address seen is then likely Render's proxy, in which case unrelated users share one limit of
+  10 per minute. [Check after deploying](../../backend/README.md#verify-the-rate-limit).
 - The geocoding confidence threshold (0.6) has not been tuned against real queries.
 
 ## Product limitations
@@ -35,6 +34,9 @@
   reported on 2026-12-05.
 - Canadian transit is allowed with complete weather coverage and a disclosure; Mexico is not.
   The check relies on the countries TomTom reports.
+- Routing asks TomTom to avoid border crossings. That also discourages routes through Canada,
+  so fewer alternatives may be returned near the northern border. Its effect has not been
+  observed live.
 - TomTom may return fewer than three alternatives. None are invented.
 
 ## Operational limitations

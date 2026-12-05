@@ -50,7 +50,8 @@ cd backend
 
 ## Not run
 
-Live TomTom geocoding or routing (no key), and any Render deployment, including client
+Live TomTom geocoding or routing (no key), so `avoid=borderCrossings` is confirmed only as
+being sent, not for its effect. Also not run: any Render deployment, including client
 address detection for the rate limit. Open-Meteo was not re-tested for this revision; its
 adapter is unchanged. See
 [limitations](limitations.md).

@@ -15,9 +15,11 @@ v1.2 (kept outside this repository):
 - Canadian transit is allowed only with complete weather coverage, and is disclosed.
 - Mexico and any other country are excluded, as are routes with unconfirmed countries.
 
-The check uses the countries TomTom reports for each route
-(`backend/spotter/domain/geography.py`). No country-avoidance parameter is sent, and geometry
-is not checked independently.
+The routing request uses TomTom's country-avoidance control, `avoid=borderCrossings`, as the
+requirement to use such controls where available stays in force. It is advisory and also
+discourages Canada, so permitted Canadian transit should appear only where TomTom does not
+avoid it. The countries TomTom reports for each route are still checked
+(`backend/spotter/domain/geography.py`). Geometry is not checked independently.
 
 ## Decisions taken during implementation
 
@@ -43,6 +45,6 @@ is not checked independently.
 | Processes | One gunicorn worker with threads | Shared quota state without Redis |
 | Pins | Django 5.2 LTS | Long-term support release |
 | Client rate limit | DRF throttle, 10 POSTs per minute per IP, in-memory cache with a lock | Protects provider quotas without Redis, authentication or a new dependency |
-| Client address | Ignore `X-Forwarded-For` by default; trust one proxy on Render | A client cannot pick its own identity; Render's header format is undocumented |
+| Client address | Ignore `X-Forwarded-For` until Render's forwarding behaviour is observed | A client cannot pick its own identity; Render's header format is undocumented |
 
 TD references are the open items in specification section 11.
