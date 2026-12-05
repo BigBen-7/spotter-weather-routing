@@ -1,0 +1,56 @@
+"""Every failure leaves the API as {"error": {code, message, details}}."""
+
+from __future__ import annotations
+
+import logging
+
+from django.http import JsonResponse
+from rest_framework import exceptions
+from rest_framework.response import Response
+from rest_framework.views import exception_handler
+
+from ..providers.errors import ProviderError
+from ..services.errors import AnalysisError
+
+logger = logging.getLogger(__name__)
+
+
+def _body(code: str, message: str, details: dict | None = None) -> dict:
+    return {"error": {"code": code, "message": message, "details": details or {}}}
+
+
+def api_exception_handler(exc, context):
+    if isinstance(exc, ProviderError):
+        return Response(
+            _body(exc.code, exc.message, {"provider": exc.provider}), status=exc.status_code
+        )
+    if isinstance(exc, AnalysisError):
+        return Response(_body(exc.code, exc.message, exc.details), status=exc.status_code)
+
+    response = exception_handler(exc, context)
+    if response is None:
+        logger.exception("unhandled error")
+        return Response(_body("internal_error", "Something went wrong."), status=500)
+
+    if isinstance(exc, exceptions.ValidationError):
+        response.data = _body(
+            "validation_error", "Some inputs are invalid.", {"fields": response.data}
+        )
+    elif isinstance(exc, exceptions.APIException):
+        code = "invalid_json" if isinstance(exc, exceptions.ParseError) else exc.default_code
+        response.data = _body(code, str(exc.detail))
+    else:
+        response.data = _body("not_found", "Not found.")
+    return response
+
+
+def not_found(request, exception=None):
+    return JsonResponse(_body("not_found", "Not found."), status=404)
+
+
+def server_error(request):
+    return JsonResponse(_body("internal_error", "Something went wrong."), status=500)
+
+
+def bad_request(request, exception=None):
+    return JsonResponse(_body("bad_request", "Bad request."), status=400)

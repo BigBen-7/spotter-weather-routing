@@ -1,0 +1,45 @@
+# Secrets and environment
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Python / Django
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# JavaScript / React
+node_modules/
+dist/
+build/
+.next/
+coverage/
+
+# Claude Code local state
+.claude/settings.local.json
+.claude/worktrees/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+
+# Django runtime files
+db.sqlite3
+*.log
+staticfiles/
+media/
+
+# Additional tool caches and build output
+.mypy_cache/
+*.egg-info/
+*.tsbuildinfo
+.vite/
+npm-debug.log*

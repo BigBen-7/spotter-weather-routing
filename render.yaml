@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: spotter-api
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    # One worker process: weather quota pacing is held in process memory.
+    startCommand: >-
+      gunicorn config.wsgi:application --bind 0.0.0.0:$PORT
+      --workers 1 --threads 8 --timeout 180
+      --no-control-socket --access-logfile -
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.13.5"
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: TOMTOM_API_KEY
+        sync: false
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false

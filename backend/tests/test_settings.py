@@ -1,0 +1,36 @@
+"""Production settings behaviour, checked in a fresh interpreter."""
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+BACKEND = Path(__file__).resolve().parent.parent
+
+
+def run(code: str, **env: str) -> subprocess.CompletedProcess:
+    clean = {"PATH": os.environ["PATH"], **env}
+    return subprocess.run(
+        [sys.executable, "-c", code], cwd=BACKEND, env=clean, capture_output=True, text=True
+    )
+
+
+def test_production_refuses_to_start_without_a_secret_key():
+    result = run("import config.settings")
+    assert result.returncode != 0
+    assert "DJANGO_SECRET_KEY" in result.stderr
+
+
+def test_debug_is_off_by_default_and_render_host_is_allowed():
+    result = run(
+        "import config.settings as s; print(s.DEBUG, s.ALLOWED_HOSTS, s.DATABASES)",
+        DJANGO_SECRET_KEY="x",
+        DJANGO_ALLOWED_HOSTS="api.example.com",
+        RENDER_EXTERNAL_HOSTNAME="spotter.onrender.com",
+    )
+    assert result.stdout.strip() == "False ['api.example.com', 'spotter.onrender.com'] {}"
+
+
+def test_local_debug_needs_no_secret():
+    result = run("import config.settings as s; print(s.DEBUG)", DJANGO_DEBUG="true")
+    assert result.stdout.strip() == "True"

@@ -1,0 +1,570 @@
+"""End-to-end through the real views, services and adapters; only HTTP is faked."""
+
+from datetime import UTC, date, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+import httpx
+import pytest
+from django.conf import settings
+from django.db import connections
+from rest_framework.test import APIClient
+
+from spotter.api import dependencies
+from spotter.providers.ratelimit import SlidingWindowLimiter
+from tests.fakes import FakeProviders, geocode_json, lat_at_mile, mile_at_lat, route_json
+
+URL = "/api/v1/route-analyses"
+ZONE = ZoneInfo("America/Chicago")
+
+
+@pytest.fixture
+def fake(monkeypatch):
+    providers = FakeProviders()
+    client = httpx.Client(transport=providers.transport())
+    bucket = SlidingWindowLimiter([(1_000_000, 60)])
+    monkeypatch.setattr(dependencies, "http_client", lambda: client)
+    monkeypatch.setattr(dependencies, "weather_limiter", lambda: bucket)
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    return providers
+
+
+@pytest.fixture
+def api():
+    return APIClient()
+
+
+def departure(days=1) -> str:
+    day = datetime.now(ZONE) + timedelta(days=days)
+    return day.strftime("%Y-%m-%dT12:00")
+
+
+def payload(**changes) -> dict:
+    body = {
+        "origin": "origin town",
+        "destination": "destination town",
+        "departure_time": departure(),
+        "cargo_weight_lb": 20_000,
+    }
+    body.update(changes)
+    return {k: v for k, v in body.items() if v is not ...}
+
+
+def post(api, **changes):
+    return api.post(URL, payload(**changes), format="json")
+
+
+def analyse_ok(api, **changes) -> dict:
+    response = post(api, **changes)
+    assert response.status_code == 200, response.json()
+    return response.json()
+
+
+def on_route(lon_value, from_mile, to_mile, **values):
+    """Weather that applies to a stretch of the route bulging to ``lon_value``."""
+
+    def weather(lat, lon, ts):
+        mile = mile_at_lat(lat)
+        near = abs(lon - lon_value) < 0.2
+        return values if near and from_mile <= mile <= to_mile else {}
+
+    return weather
+
+
+def reason_codes(route):
+    return {r["code"] for r in route["exclusion_reasons"]}
+
+
+# --- Success ----------------------------------------------------------------
+
+
+def test_complete_analysis(fake, api):
+    data = analyse_ok(api)
+    assert data["request"] == {"cargo_weight_lb": 20000, "checkpoint_interval_miles": 25}
+    assert data["departure"]["time_zone"] == "America/Chicago"
+    assert data["route_count"] == {"requested": 3, "returned": 2}
+    assert [w["code"] for w in data["warnings"]] == ["fewer_routes"]
+
+    first = data["routes"][0]
+    assert first["status"] == "eligible"
+    assert first["distance_miles"] == pytest.approx(100)
+    assert [c["distance_miles"] for c in first["checkpoints"]] == pytest.approx(
+        [0, 25, 50, 75, 100]
+    )
+    assert [c["elapsed_seconds"] for c in first["checkpoints"]] == [0, 1800, 3600, 5400, 7200]
+    assert first["checkpoints"][0]["eta_utc"] == data["departure"]["utc"]
+    assert first["checkpoints"][-1]["eta_utc"] == first["arrival_utc"]
+    assert first["metrics"]["miles_by_level"]["low"] == pytest.approx(100)
+    assert first["metrics"]["average_risk"] == 0
+    assert first["geometry"]["type"] == "LineString"
+    assert first["checkpoints"][0]["risk"]["level"] == "low"
+    assert first["checkpoints"][0]["data_complete"]
+
+    # Identical routes on risk: the faster one wins on the fourth criterion.
+    recommendation = data["recommendation"]
+    assert recommendation["route_id"] == "route-1"
+    assert recommendation["label"] == "Best of 2 fully evaluated routes"
+    assert recommendation["deciding_criterion"] == "travel_time_seconds"
+    assert any("Hours of Service" in line for line in data["disclosures"])
+
+
+@pytest.mark.parametrize(("interval", "count"), [(10, 11), (25, 5), (50, 3)])
+def test_each_interval(fake, api, interval, count):
+    data = analyse_ok(api, checkpoint_interval_miles=interval)
+    assert [len(r["checkpoints"]) for r in data["routes"]] == [count, count]
+
+
+def test_zero_cargo_and_numeric_string_are_accepted(fake, api):
+    assert analyse_ok(api, cargo_weight_lb=0)["request"]["cargo_weight_lb"] == 0
+    assert analyse_ok(api, cargo_weight_lb="125000")["request"]["cargo_weight_lb"] == 125000
+
+
+def test_weather_is_taken_at_each_checkpoint_eta(fake, api):
+    fake.weather = lambda lat, lon, ts: {
+        "wind_speed_10m": float(datetime.fromtimestamp(ts, UTC).hour)
+    }
+    data = analyse_ok(api)
+    for checkpoint in data["routes"][0]["checkpoints"]:
+        eta = datetime.fromisoformat(checkpoint["eta_utc"])
+        nearest = (eta + timedelta(minutes=30)).hour
+        assert checkpoint["weather"]["wind_speed_mph"] == nearest
+
+
+def test_ranking_prefers_fewest_severe_miles_over_speed(fake, api):
+    fake.weather = on_route(-100.0, 45, 55, wind_speed_10m=47)  # faster route's midpoint
+    data = analyse_ok(api)
+    assert data["routes"][0]["metrics"]["severe_miles"] == pytest.approx(25)
+    assert data["recommendation"]["route_id"] == "route-2"
+    assert data["recommendation"]["deciding_criterion"] == "severe_miles"
+
+
+def test_cargo_weight_changes_eligibility(fake, api):
+    fake.weather = on_route(-100.0, 45, 55, wind_speed_10m=47)
+    data = analyse_ok(api, cargo_weight_lb=30_001)
+    first = data["routes"][0]
+    assert first["status"] == "excluded"
+    assert reason_codes(first) == {"no_travel"}
+    assert first["metrics"]["miles_by_level"]["no_travel"] == pytest.approx(25)
+    assert first["metrics"]["average_risk"] is None
+    assert first["checkpoints"][2]["hazards"]["wind"] == {
+        "level": "no_travel",
+        "base_level": "severe",
+        "cargo_rule_applied": True,
+    }
+    assert data["recommendation"]["route_id"] == "route-2"
+    assert data["recommendation"]["label"] == "Only fully evaluated route"
+    assert data["recommendation"]["excluded_route_ids"] == ["route-1"]
+
+
+def test_gusts_never_change_classification(fake, api):
+    fake.weather = lambda lat, lon, ts: {"wind_gusts_10m": 90.0}
+    data = analyse_ok(api)
+    assert data["routes"][0]["checkpoints"][0]["weather"]["wind_gust_mph"] == 90
+    assert data["routes"][0]["checkpoints"][0]["risk"]["level"] == "low"
+
+
+def test_all_routes_ineligible_gives_no_recommendation(fake, api):
+    fake.weather = lambda lat, lon, ts: {"rain": 1.5}
+    data = analyse_ok(api)
+    assert data["recommendation"]["route_id"] is None
+    assert data["recommendation"]["label"] == "No recommendation available"
+    assert data["recommendation"]["excluded_route_ids"] == ["route-1", "route-2"]
+    assert all(r["status"] == "excluded" for r in data["routes"])
+
+
+def test_missing_variable_excludes_but_keeps_the_route(fake, api):
+    fake.weather = on_route(-100.0, 45, 55, snowfall=None)
+    data = analyse_ok(api)
+    first = data["routes"][0]
+    assert reason_codes(first) == {"incomplete_weather"}
+    middle = first["checkpoints"][2]
+    assert middle["risk"]["level"] == "unknown"
+    assert middle["missing_variables"] == ["snow"]
+    assert middle["unavailable_reason"] == "missing_values"
+    assert first["metrics"]["miles_by_level"]["unknown"] == pytest.approx(25)
+    assert first["metrics"]["coverage_percent"] == pytest.approx(75)
+    assert data["recommendation"]["route_id"] == "route-2"
+
+
+def test_known_no_travel_with_missing_data_discloses_both(fake, api):
+    fake.weather = on_route(-100.0, 45, 55, wind_speed_10m=70, rain=None)
+    first = analyse_ok(api)["routes"][0]
+    assert reason_codes(first) == {"no_travel", "incomplete_weather"}
+    assert first["checkpoints"][2]["risk"]["level"] == "no_travel"
+
+
+def test_total_weather_outage_still_returns_routes(fake, api):
+    fake.overrides["weather"] = lambda request: httpx.Response(500)
+    data = analyse_ok(api)
+    assert data["recommendation"]["route_id"] is None
+    assert {w["code"] for w in data["warnings"]} == {"fewer_routes", "retrieval_failed"}
+    checkpoint = data["routes"][0]["checkpoints"][0]
+    assert checkpoint["risk"]["level"] == "unknown"
+    assert checkpoint["unavailable_reason"] == "retrieval_failed"
+    assert set(data["heatmap"]["samples"][0]["risk"]) == {"unknown"}
+
+
+def test_weather_rate_limit_is_reported(fake, api):
+    fake.overrides["weather"] = lambda request: httpx.Response(429)
+    data = analyse_ok(api)
+    assert "rate_limited" in {w["code"] for w in data["warnings"]}
+
+
+def test_trip_beyond_48_hours_uses_available_forecast(fake, api):
+    miles, seconds = 2000, 60 * 3600
+    fake.geocodes["destination town"] = geocode_json(lat_at_mile(miles))
+    fake.routes = [route_json(miles, seconds=seconds, point_every_miles=50)]
+    data = analyse_ok(api, checkpoint_interval_miles=50)
+    assert data["routes"][0]["status"] == "eligible"
+    assert len(data["heatmap"]["hours"]) == 49
+
+
+def test_eta_beyond_forecast_horizon_is_unknown(fake, api):
+    data = analyse_ok(api, departure_time=departure(days=14), checkpoint_interval_miles=50)
+    assert data["routes"][0]["status"] == "eligible"
+
+    miles = 2000
+    fake.geocodes["destination town"] = geocode_json(lat_at_mile(miles))
+    fake.routes = [route_json(miles, seconds=100 * 3600, point_every_miles=50)]
+    data = analyse_ok(api, departure_time=departure(days=13), checkpoint_interval_miles=50)
+    route = data["routes"][0]
+    assert route["checkpoints"][0]["data_complete"]
+    assert route["checkpoints"][-1]["unavailable_reason"] == "beyond_forecast_horizon"
+    assert route["metrics"]["miles_by_level"]["unknown"] > 0
+    assert "beyond_forecast_horizon" in {w["code"] for w in data["warnings"]}
+
+
+def test_departure_entirely_beyond_horizon_makes_no_weather_request(fake, api):
+    data = analyse_ok(api, departure_time=departure(days=40))
+    assert not fake.calls("weather")
+    assert data["recommendation"]["route_id"] is None
+
+
+def test_missing_timing_excludes_the_route(fake, api):
+    broken = route_json()
+    del broken["progress"]
+    fake.routes = [broken, route_json(seconds=9000, lon=-100.5)]
+    data = analyse_ok(api)
+    first = data["routes"][0]
+    assert reason_codes(first) == {"timing_unavailable", "incomplete_weather"}
+    assert first["checkpoints"][1]["eta_utc"] is None
+    assert first["checkpoints"][1]["weather"] is None
+    assert first["checkpoints"][1]["unavailable_reason"] == "timing_unavailable"
+    assert data["recommendation"]["route_id"] == "route-2"
+
+
+def test_canada_transit_is_allowed_and_disclosed(fake, api):
+    fake.routes = [route_json(countries=("USA", "CAN", "USA"))]
+    route = analyse_ok(api)["routes"][0]
+    assert route["status"] == "eligible"
+    assert route["countries"] == ["USA", "CAN"]
+    assert "cross_border" in {n["code"] for n in route["notices"]}
+
+
+@pytest.mark.parametrize(
+    ("route", "code"),
+    [
+        (route_json(countries=("USA", "MEX", "USA")), "unapproved_country"),
+        (route_json(countries=()), "country_unverified"),
+        (route_json(modes=("truck", "other", "truck")), "truck_restriction"),
+        (route_json(modes=()), "truck_mode_unverified"),
+    ],
+)
+def test_route_access_exclusions(fake, api, route, code):
+    fake.routes = [route]
+    data = analyse_ok(api)
+    assert data["routes"][0]["status"] == "excluded"
+    assert reason_codes(data["routes"][0]) == {code}
+    assert data["recommendation"]["route_id"] is None
+
+
+def test_non_critical_sections_are_notices_only(fake, api):
+    section = {"sectionType": "TOLL", "startPointIndex": 0, "endPointIndex": 4}
+    fake.routes = [route_json(sections=[section])]
+    route = analyse_ok(api)["routes"][0]
+    assert route["status"] == "eligible"
+    assert route["notices"][0]["code"] == "toll"
+    assert route["notices"][0]["to_mile"] == pytest.approx(20)
+
+
+def test_three_routes_no_shortfall_warning(fake, api):
+    fake.routes = [route_json(), route_json(lon=-100.5), route_json(lon=-99.5)]
+    data = analyse_ok(api)
+    assert data["route_count"]["returned"] == 3
+    assert data["warnings"] == []
+    assert data["recommendation"]["tied_route_ids"] == ["route-1", "route-2", "route-3"]
+    assert "tie" in data["recommendation"]["explanation"]
+
+
+def test_unreadable_route_warning(fake, api):
+    fake.routes = [route_json(), {}]
+    codes = {w["code"] for w in analyse_ok(api)["warnings"]}
+    assert codes == {"fewer_routes", "unreadable_routes"}
+
+
+def test_heatmap_is_independent_of_recommendation(fake, api):
+    data = analyse_ok(api)
+    calls_for_calm = len(fake.calls("weather"))
+    start = datetime.fromisoformat(data["departure"]["utc"])
+    storm_from = (start + timedelta(hours=20)).timestamp()
+    fake.weather = lambda lat, lon, ts: {"wind_speed_10m": 80.0} if ts >= storm_from else {}
+    stormy = analyse_ok(api)
+
+    heatmap = stormy["heatmap"]
+    assert heatmap["hours"][0]["time_utc"] == stormy["departure"]["utc"]
+    assert len(heatmap["hours"]) == 49
+    sample = heatmap["samples"][0]
+    assert sample["risk"][0] == "low"
+    assert sample["risk"][48] == "no_travel"
+    assert stormy["recommendation"] == data["recommendation"]
+    # One response carries every slider hour; no extra weather calls.
+    assert len(fake.calls("weather")) == 2 * calls_for_calm == 2
+
+
+def test_heatmap_features_reference_samples(fake, api):
+    data = analyse_ok(api)
+    ids = {s["id"] for s in data["heatmap"]["samples"]}
+    features = data["heatmap"]["corridor"]["features"]
+    assert len(features) == 10
+    assert {f["properties"]["sample_id"] for f in features} == ids
+    assert all(f["geometry"]["type"] == "LineString" for f in features)
+    for route in data["routes"]:
+        assert {c["sample_id"] for c in route["checkpoints"]} <= ids
+    # Shared endpoints are sampled once: 5 + 5 checkpoints, 8 unique locations.
+    assert len(ids) == 8
+
+
+# --- Validation -------------------------------------------------------------
+
+
+@pytest.mark.parametrize("field", ["origin", "destination", "departure_time", "cargo_weight_lb"])
+def test_required_fields(fake, api, field):
+    response = post(api, **{field: ...})
+    assert response.status_code == 400
+    error = response.json()["error"]
+    assert error["code"] == "validation_error"
+    assert list(error["details"]["fields"]) == [field]
+    assert not fake.requests
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("origin", ""),
+        ("origin", "   "),
+        ("destination", "x" * 201),
+        ("cargo_weight_lb", -1),
+        ("cargo_weight_lb", -0.001),
+        ("cargo_weight_lb", "heavy"),
+        ("cargo_weight_lb", True),
+        ("cargo_weight_lb", None),
+        ("cargo_weight_lb", "NaN"),
+        ("cargo_weight_lb", "inf"),
+        ("cargo_weight_lb", [1]),
+        ("cargo_weight_lb", 10**400),
+        ("checkpoint_interval_miles", 20),
+        ("checkpoint_interval_miles", 25.5),
+        ("checkpoint_interval_miles", True),
+        ("checkpoint_interval_miles", "ten"),
+        ("departure_time", "tomorrow"),
+        ("departure_time", "2026-13-01T10:00"),
+        ("departure_time", "2026-02-30T10:00"),
+        ("departure_time", "2026-03-01"),
+        ("departure_time", "2026-03-01T10:00Z"),
+        ("departure_time", "2026-03-01T10:00-05:00"),
+        ("departure_time", 12345),
+        ("departure_time_fold", "middle"),
+    ],
+)
+def test_invalid_inputs(fake, api, field, value):
+    response = post(api, **{field: value})
+    assert response.status_code == 400, response.json()
+    assert field in response.json()["error"]["details"]["fields"]
+    assert not fake.requests
+
+
+def next_dst_change(month: int, nth_sunday: int, clock_time: str) -> str:
+    """The next US daylight-saving transition at least two days ahead."""
+    today = datetime.now(ZONE).date()
+    for year in (today.year, today.year + 1, today.year + 2):
+        first = date(year, month, 1)
+        day = first + timedelta(days=(6 - first.weekday()) % 7 + 7 * (nth_sunday - 1))
+        if day > today + timedelta(days=2):
+            return f"{day.isoformat()}T{clock_time}"
+    raise AssertionError("no transition found")
+
+
+def skipped_time() -> str:
+    return next_dst_change(3, 2, "02:30")
+
+
+def repeated_time() -> str:
+    return next_dst_change(11, 1, "01:30")
+
+
+@pytest.mark.parametrize(
+    ("when", "code"),
+    [
+        (lambda: "2020-01-01T10:00", "departure_time_in_past"),
+        (lambda: "2099-01-01T10:00", "departure_time_out_of_range"),
+        (lambda: "9999-12-31T23:59", "departure_time_out_of_range"),
+        (skipped_time, "departure_time_nonexistent"),
+        (repeated_time, "departure_time_ambiguous"),
+    ],
+    ids=["past", "too-far", "overflow", "skipped", "repeated"],
+)
+def test_departure_time_rules(fake, api, when, code):
+    response = post(api, departure_time=when())
+    assert response.status_code == 422, response.json()
+    error = response.json()["error"]
+    assert error["code"] == code
+    assert error["details"]["field"] == "departure_time"
+    assert not fake.calls("routing")
+
+
+@pytest.mark.parametrize(("fold", "utc_hour"), [("earlier", "06"), ("later", "07")])
+def test_ambiguous_time_can_be_resolved(fake, api, fold, utc_hour):
+    when = repeated_time()
+    data = analyse_ok(api, departure_time=when, departure_time_fold=fold)
+    assert data["departure"]["utc"] == f"{when[:10]}T{utc_hour}:30:00Z"
+
+
+def test_departing_just_now_is_allowed(fake, api):
+    when = (datetime.now(ZONE) - timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%M")
+    data = analyse_ok(api, departure_time=when)
+    assert fake.calls("routing")[0].url.params["departAt"] == "now"
+    assert data["routes"]
+
+
+def test_unknown_location(fake, api):
+    response = post(api, origin="asdfgh")
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "location_not_found"
+    assert response.json()["error"]["details"] == {"field": "origin"}
+
+
+@pytest.mark.parametrize(
+    ("field", "result"),
+    [
+        ("origin", geocode_json(country="CA", state="ON")),
+        ("destination", geocode_json(country="US", state="AK")),
+        ("destination", geocode_json(country="MX", state="CHH")),
+    ],
+)
+def test_endpoints_outside_contiguous_us(fake, api, field, result):
+    fake.geocodes[f"{field} town"] = result
+    response = post(api)
+    assert response.status_code == 422
+    error = response.json()["error"]
+    assert error["code"] == "location_out_of_scope"
+    assert error["details"] == {"field": field}
+
+
+def test_same_origin_and_destination(fake, api):
+    response = post(api, destination="origin town")
+    assert response.json()["error"]["code"] == "same_location"
+
+
+# --- Provider failures and protocol -----------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("kind", "reply", "status", "code"),
+    [
+        ("geocode", httpx.Response(500), 502, "provider_error"),
+        ("geocode", httpx.Response(429), 503, "provider_rate_limited"),
+        ("geocode", httpx.Response(403), 502, "provider_error"),
+        ("routing", httpx.Response(200, json={}), 502, "provider_bad_response"),
+        ("routing", httpx.Response(200, json={"routes": []}), 422, "no_truck_route"),
+        ("timezone", httpx.Response(500), 502, "provider_error"),
+        ("timezone", httpx.Response(200, json={}), 502, "provider_bad_response"),
+    ],
+)
+def test_provider_failures(fake, api, kind, reply, status, code):
+    fake.overrides[kind] = lambda request: reply
+    response = post(api)
+    assert response.status_code == status
+    error = response.json()["error"]
+    assert error["code"] == code
+    assert "test-tomtom-key" not in response.content.decode()
+
+
+def test_provider_timeout(fake, api):
+    def slow(request):
+        raise httpx.ReadTimeout("slow", request=request)
+
+    fake.overrides["routing"] = slow
+    response = post(api)
+    assert response.status_code == 504
+    assert response.json()["error"]["details"] == {"provider": "TomTom"}
+
+
+def test_unconfigured_routing_provider(fake, api, settings):
+    settings.TOMTOM_API_KEY = ""
+    response = post(api)
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "provider_not_configured"
+
+
+def test_unexpected_error_is_a_clean_500(fake, api, monkeypatch):
+    def boom(*args, **kwargs):
+        raise RuntimeError("secret internals")
+
+    monkeypatch.setattr("spotter.api.views.analyse", boom)
+    response = post(api)
+    assert response.status_code == 500
+    assert response.json()["error"]["code"] == "internal_error"
+    assert "secret internals" not in response.content.decode()
+
+
+def test_invalid_json(api):
+    response = api.post(URL, "{nope", content_type="application/json")
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "invalid_json"
+
+
+@pytest.mark.parametrize("body", ["[1,2]", "5", '"text"', "null"])
+def test_non_object_json(fake, api, body):
+    response = api.post(URL, body, content_type="application/json")
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "validation_error"
+
+
+def test_wrong_method_media_type_and_path(api):
+    assert api.get(URL).status_code == 405
+    assert api.get(URL).json()["error"]["code"] == "method_not_allowed"
+    response = api.post(URL, "a=1", content_type="application/x-www-form-urlencoded")
+    assert response.status_code == 415
+    missing = api.get("/nope")
+    assert missing.status_code == 404
+    assert missing.json()["error"]["code"] == "not_found"
+
+
+def test_health(api, fake):
+    response = api.get("/api/v1/health")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok", "routing_configured": True}
+    assert not fake.requests
+
+
+def test_cors_allows_only_the_configured_frontend(api):
+    allowed = api.options(
+        URL, HTTP_ORIGIN="http://localhost:3000", HTTP_ACCESS_CONTROL_REQUEST_METHOD="POST"
+    )
+    assert allowed["Access-Control-Allow-Origin"] == "http://localhost:3000"
+    other = api.get("/api/v1/health", HTTP_ORIGIN="https://evil.example")
+    assert "Access-Control-Allow-Origin" not in other
+
+
+def test_no_database_is_configured():
+    # pytest-django also blocks database access, so every request test above
+    # proves the workflow never touches one.
+    assert connections["default"].settings_dict["ENGINE"] == "django.db.backends.dummy"
+    assert not any(app.startswith("django.contrib") for app in settings.INSTALLED_APPS)
+
+
+def test_default_dependencies_are_wired(settings):
+    dependencies.http_client.cache_clear()
+    dependencies.weather_limiter.cache_clear()
+    assert dependencies.tomtom_client()
+    assert dependencies.openmeteo_client().batch_size == 100
+    assert dependencies.weather_limiter() is dependencies.weather_limiter()

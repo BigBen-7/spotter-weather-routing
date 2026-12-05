@@ -1,0 +1,40 @@
+# 0001: Backend design decisions
+
+Date: 2026-12-05. Status: implemented, awaiting owner review.
+
+Approved beforehand by the owner: Django + DRF, TomTom, Open-Meteo, no database, Render,
+and later Next.js, MapLibre, OpenFreeMap and Vercel.
+
+## Conflict with the requirements specification
+
+Specification v1.1 (sections 2.2, 2.3, AC-09) excludes transit through **Canada** and Mexico.
+The owner's later backend brief allows Canadian transit with disclosure. The later brief is
+implemented. To revert, remove `"CAN"` from `APPROVED_COUNTRIES` in
+`backend/spotter/domain/geography.py` and update the tests. The specification should be
+revised to match whichever is intended.
+
+## Decisions taken during implementation
+
+| Topic | Decision | Reason |
+|---|---|---|
+| Routing API | TomTom Routing v1, not Orbis v3 | v3 documentation lists no truck travel mode |
+| Truck parameters | `travelMode=truck`, `vehicleCommercial=true` only | Cargo weight is not gross weight; no dimensions are collected |
+| ETA source (TD-08) | `progress` distance and time | Documented per-point timing; no uniform spreading |
+| Wind time (TD-06) | Nearest hour, half past rounds later | Instantaneous value; no blending across thresholds |
+| Precipitation time (TD-07) | Hour containing the ETA | Matches "preceding hour sum" |
+| Time zone | Open-Meteo `timezone=auto` | TomTom geocoding returns none; avoids a dependency |
+| Critical restriction (TD-05) | Non-truck travel-mode section | The only documented signal |
+| Ties (TD-10) | Miles to 0.01, average to 1e-6 | Transitive, ignores float noise |
+| Daylight saving (TD-11) | Reject skipped times; ask `earlier`/`later` for repeated ones | No silent guessing |
+| Past departure (TD-12) | Reject beyond 15 minutes; limit 365 days ahead | Allows "leave now"; prevents absurd dates |
+| Slider (TD-13) | Whole hours 0-48 | Forecast is hourly |
+| Heatmap (TD-09) | Per-checkpoint stretches along each route, plus hourly values | Reuses samples; no density distortion or invented interpolation |
+| No Travel miles (TD-16) | Own bucket, even when data is also missing | No double counting |
+| Caching and retry (TD-15) | One retry; sliding-window pacing; no cache | Minimal; respects quotas |
+| Forecast failure | 200 with Unknown checkpoints | Routes stay visible, as required |
+| Shared locations | One request per location rounded to 4 decimals (about 11 m) | Routes overlap |
+| Vague places | Country or state geocodes rejected | Not a usable journey endpoint |
+| Processes | One gunicorn worker with threads | Shared quota state without Redis |
+| Pins | Django 5.2 LTS | Long-term support release |
+
+TD references are the open items in specification section 11.
