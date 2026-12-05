@@ -5,6 +5,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 BACKEND = Path(__file__).resolve().parent.parent
 
 
@@ -31,6 +33,29 @@ def test_debug_is_off_by_default_and_render_host_is_allowed():
     assert result.stdout.strip() == "False ['api.example.com', 'spotter.onrender.com'] {}"
 
 
+def test_rate_limit_defaults():
+    result = run(
+        "import config.settings as s; "
+        "print(s.ROUTE_ANALYSIS_RATE_LIMIT, s.REST_FRAMEWORK['NUM_PROXIES'])",
+        DJANGO_SECRET_KEY="x",
+    )
+    assert result.stdout.strip() == "10/min 0"
+
+
 def test_local_debug_needs_no_secret():
     result = run("import config.settings as s; print(s.DEBUG)", DJANGO_DEBUG="true")
     assert result.stdout.strip() == "True"
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("ROUTE_ANALYSIS_RATE_LIMIT", "ten per minute"),
+        ("ROUTE_ANALYSIS_RATE_LIMIT", "0/min"),
+        ("TRUSTED_PROXY_COUNT", "-1"),
+    ],
+)
+def test_bad_rate_limit_settings_stop_startup(name, value):
+    result = run("import config.settings", DJANGO_SECRET_KEY="x", **{name: value})
+    assert result.returncode != 0
+    assert name in result.stderr

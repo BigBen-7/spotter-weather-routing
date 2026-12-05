@@ -27,7 +27,7 @@ HTTP request
 | `providers/ratelimit.py` | Sliding-window quota pacing |
 | `services/analysis.py` | The workflow, recommendation text, heatmap assembly, warnings |
 | `services/route_report.py` | One route: checkpoints, eligibility, notices |
-| `api/` | Serializer, two views, error envelope, client construction |
+| `api/` | Serializer, two views, per-IP throttle, error envelope, client construction |
 
 ## Workflow of one analysis
 

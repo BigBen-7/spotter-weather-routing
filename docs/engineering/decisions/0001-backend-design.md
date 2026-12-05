@@ -5,13 +5,19 @@ Date: 2026-12-05. Status: implemented, awaiting owner review.
 Approved beforehand by the owner: Django + DRF, TomTom, Open-Meteo, no database, Render,
 and later Next.js, MapLibre, OpenFreeMap and Vercel.
 
-## Conflict with the requirements specification
+## Geographic boundary (resolved 2026-12-05)
 
-Specification v1.1 (sections 2.2, 2.3, AC-09) excludes transit through **Canada** and Mexico.
-The owner's later backend brief allows Canadian transit with disclosure. The later brief is
-implemented. To revert, remove `"CAN"` from `APPROVED_COUNTRIES` in
-`backend/spotter/domain/geography.py` and update the tests. The specification should be
-revised to match whichever is intended.
+Specification v1.1 excluded transit through Canada and Mexico; the owner's later backend brief
+allowed Canadian transit. The owner has confirmed the later rule, recorded in specification
+v1.2 (kept outside this repository):
+
+- Origin and destination are in the contiguous US.
+- Canadian transit is allowed only with complete weather coverage, and is disclosed.
+- Mexico and any other country are excluded, as are routes with unconfirmed countries.
+
+The check uses the countries TomTom reports for each route
+(`backend/spotter/domain/geography.py`). No country-avoidance parameter is sent, and geometry
+is not checked independently.
 
 ## Decisions taken during implementation
 
@@ -36,5 +42,7 @@ revised to match whichever is intended.
 | Vague places | Country or state geocodes rejected | Not a usable journey endpoint |
 | Processes | One gunicorn worker with threads | Shared quota state without Redis |
 | Pins | Django 5.2 LTS | Long-term support release |
+| Client rate limit | DRF throttle, 10 POSTs per minute per IP, in-memory cache with a lock | Protects provider quotas without Redis, authentication or a new dependency |
+| Client address | Ignore `X-Forwarded-For` by default; trust one proxy on Render | A client cannot pick its own identity; Render's header format is undocumented |
 
 TD references are the open items in specification section 11.

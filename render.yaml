@@ -14,6 +14,10 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: "3.13.5"
+      # Client IP for rate limiting comes from the last X-Forwarded-For entry.
+      # Verify after deploying: see backend/README.md.
+      - key: TRUSTED_PROXY_COUNT
+        value: "1"
       - key: DJANGO_SECRET_KEY
         generateValue: true
       - key: TOMTOM_API_KEY

@@ -9,6 +9,7 @@ from rest_framework.views import APIView
 from ..services.analysis import AnalysisInput, analyse
 from . import dependencies
 from .serializers import AnalysisRequestSerializer
+from .throttling import RouteAnalysisThrottle
 
 
 class HealthView(APIView):
@@ -19,6 +20,8 @@ class HealthView(APIView):
 
 
 class RouteAnalysisView(APIView):
+    throttle_classes = [RouteAnalysisThrottle]
+
     def post(self, request):
         serializer = AnalysisRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)

@@ -4,6 +4,7 @@ There is deliberately no database, authentication or session machinery.
 """
 
 import os
+import re
 from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
@@ -62,10 +63,30 @@ if not DEBUG:
 
 DATA_UPLOAD_MAX_MEMORY_SIZE = 64 * 1024
 
+# Per client IP, on route analyses only. For example "10/min" or "100/day".
+ROUTE_ANALYSIS_RATE_LIMIT = os.environ.get("ROUTE_ANALYSIS_RATE_LIMIT", "10/min")
+if not re.fullmatch(r"[1-9][0-9]*/[smhd][a-z]*", ROUTE_ANALYSIS_RATE_LIMIT):
+    raise ImproperlyConfigured("ROUTE_ANALYSIS_RATE_LIMIT must look like '10/min'.")
+
+# How many proxies in front of the app append to X-Forwarded-For. With 0 the header is
+# ignored and the connecting address is used, so a client cannot choose its own identity.
+TRUSTED_PROXY_COUNT = int(os.environ.get("TRUSTED_PROXY_COUNT", "0"))
+if TRUSTED_PROXY_COUNT < 0:
+    raise ImproperlyConfigured("TRUSTED_PROXY_COUNT cannot be negative.")
+
+# Holds the rate-limit counters. In process memory, like the weather pacing.
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "OPTIONS": {"MAX_ENTRIES": 10_000},
+    }
+}
+
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [],
     "DEFAULT_PERMISSION_CLASSES": [],
     "UNAUTHENTICATED_USER": None,
+    "NUM_PROXIES": TRUSTED_PROXY_COUNT,
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "DEFAULT_PARSER_CLASSES": ["rest_framework.parsers.JSONParser"],
     "EXCEPTION_HANDLER": "spotter.api.errors.api_exception_handler",

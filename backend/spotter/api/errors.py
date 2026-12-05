@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 
 from django.http import JsonResponse
 from rest_framework import exceptions
@@ -35,6 +36,14 @@ def api_exception_handler(exc, context):
     if isinstance(exc, exceptions.ValidationError):
         response.data = _body(
             "validation_error", "Some inputs are invalid.", {"fields": response.data}
+        )
+    elif isinstance(exc, exceptions.Throttled):
+        # DRF has already set the Retry-After header.
+        seconds = None if exc.wait is None else math.ceil(exc.wait)
+        response.data = _body(
+            "rate_limited",
+            "Too many route analyses from your address. Please wait and try again.",
+            {"retry_after_seconds": seconds},
         )
     elif isinstance(exc, exceptions.APIException):
         code = "invalid_json" if isinstance(exc, exceptions.ParseError) else exc.default_code

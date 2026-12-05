@@ -13,12 +13,14 @@ cd backend
 
 ## Results (2026-12-05, Python 3.13.3, macOS)
 
-- **360 passed, 0 failed, 0 skipped.** Warnings are treated as errors.
-- Coverage (statements and branches): **99%**. `domain/`, `providers/openmeteo.py`,
-  `providers/ratelimit.py` and `services/analysis.py` are at 100%. `config/wsgi.py` is only
-  exercised by running the server.
+- **374 passed, 0 failed, 0 skipped.** Warnings are treated as errors.
+- Coverage (statements and branches): **98%**. `domain/`, `providers/openmeteo.py`,
+  `providers/ratelimit.py`, `services/analysis.py` and `api/throttling.py` are at 100%.
+  Some of `config/settings.py` runs only in subprocess tests, which coverage does not measure,
+  and `config/wsgi.py` is only exercised by running the server.
 - `ruff check` and `ruff format --check`: clean.
 - `manage.py check`: no issues. `pip check`: no broken requirements.
+- `manage.py check --deploy`: four expected warnings (see [limitations](limitations.md)).
 - No static type checker is configured.
 
 | File | Tests | Covers |
@@ -28,11 +30,16 @@ cd backend
 | `test_forecast_and_time.py` | 37 | Units, timestamp alignment, heatmap hours, DST, geographic scope |
 | `test_metrics_and_ranking.py` | 18 | Risk miles, buckets, average, each ranking criterion, ties |
 | `test_providers.py` | 76 | Requests, parsing, failures, retry, rate limiting, partial data |
-| `test_api.py` | 89 | End-to-end workflow, eligibility, validation, errors, CORS, no database |
-| `test_settings.py` | 3 | Production settings in a fresh interpreter |
+| `test_api.py` | 99 | End-to-end workflow, eligibility, validation, errors, CORS, rate limit, no database |
+| `test_settings.py` | 7 | Production settings and rate-limit configuration in a fresh interpreter |
 
 ## Other checks run
 
+- **Rate limit under local gunicorn** (one worker, eight threads): with no trusted proxy, ten
+  requests with different forged `X-Forwarded-For` values returned 400 and the next two 429,
+  with `Retry-After`, the CORS header and the `rate_limited` body. With one trusted proxy, a
+  forged prefix did not evade the limit and a different final address was not throttled. The
+  proxy header was simulated; Render itself is untested.
 - **Gunicorn, production settings, locally:** health 200; invalid weight 400; no TomTom key
   503 `provider_not_configured`; unknown path JSON 404; disallowed host 400.
 - **Live Open-Meteo, through the real adapter:** time zones for Chicago and Phoenix; 150
@@ -43,5 +50,7 @@ cd backend
 
 ## Not run
 
-Live TomTom geocoding or routing (no key), and any Render deployment. See
+Live TomTom geocoding or routing (no key), and any Render deployment, including client
+address detection for the rate limit. Open-Meteo was not re-tested for this revision; its
+adapter is unchanged. See
 [limitations](limitations.md).

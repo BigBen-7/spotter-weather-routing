@@ -27,7 +27,18 @@
   of multi-location requests is not documented. Maximum locations per request not documented
   (100 works).
 
+## Django REST framework throttling
+
+- [Throttling guide](https://www.django-rest-framework.org/api-guide/throttling/): client
+  identity comes from `X-Forwarded-For` and `REMOTE_ADDR`; `NUM_PROXIES=0` always uses
+  `REMOTE_ADDR`. The guide says IP spoofing cannot be fully prevented.
+
 ## Render
+
+- Client IP headers: [web services](https://render.com/docs/web-services),
+  [FAQ](https://render.com/docs/faq) and
+  [DDoS protection](https://render.com/docs/ddos-protection) do not describe
+  `X-Forwarded-For` or any client address header. The community forum could not be searched.
 
 - [Blueprint spec](https://render.com/docs/blueprint-spec),
   [web services](https://render.com/docs/web-services),

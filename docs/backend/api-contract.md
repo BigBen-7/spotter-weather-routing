@@ -35,6 +35,15 @@ Liveness only; it calls no provider. `routing_configured` says whether a TomTom 
 | `checkpoint_interval_miles` | Optional: 10, 25 (default) or 50 |
 | `departure_time_fold` | Optional: `earlier` or `later`, only for a repeated daylight-saving hour |
 
+### Rate limit
+
+Each client IP may send 10 analysis requests per minute (configurable), counting invalid ones.
+Excess requests get HTTP 429 with a `Retry-After` header and `details.retry_after_seconds`;
+rejected requests are not counted. `Retry-After` is not exposed to cross-origin scripts, so
+use the body value. `GET /health` and CORS preflights are not limited.
+
+### Timing
+
 A response can take a few seconds, and over a minute for very long routes at 10-mile spacing
 when the weather quota needs pacing. Use a client timeout of at least 180 seconds.
 
@@ -59,7 +68,8 @@ A 200 does **not** mean a route is recommended. Check `recommendation.route_id`.
 }
 ```
 
-The values above are illustrative. Show `disclosures` and `attribution` in the UI.
+The values above are illustrative. Show `disclosures` and `attribution` in the UI, and follow
+the [attribution checklist](../research/attribution-and-terms.md#frontend-checklist).
 
 `warnings[].code`: `fewer_routes`, `unreadable_routes`, `retrieval_failed`, `rate_limited`,
 `missing_values`, `beyond_forecast_horizon`.
@@ -220,6 +230,7 @@ Every error has this shape:
 | 422 | `departure_time_in_past`, `departure_time_out_of_range`, `departure_time_nonexistent` | `field` |
 | 422 | `departure_time_ambiguous` | `field`, `options.earlier`, `options.later` |
 | 422 | `no_truck_route` | `provider` |
+| 429 | `rate_limited` (this API's per-IP limit) | `retry_after_seconds` |
 | 500 | `internal_error` | |
 | 502 | `provider_error`, `provider_bad_response` | `provider` |
 | 503 | `provider_rate_limited`, `provider_not_configured` | `provider` |

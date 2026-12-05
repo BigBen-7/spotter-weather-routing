@@ -12,3 +12,6 @@ TOMTOM_BASE_URL = "https://api.tomtom.com"
 OPEN_METEO_BASE_URL = "https://api.open-meteo.com"
 ALLOWED_HOSTS = ["testserver"]
 CORS_ALLOWED_ORIGINS = ["http://localhost:3000"]
+# Pinned so a developer's own environment cannot change what the tests assert.
+ROUTE_ANALYSIS_RATE_LIMIT = "10/min"
+REST_FRAMEWORK = {**REST_FRAMEWORK, "NUM_PROXIES": 0}  # noqa: F405

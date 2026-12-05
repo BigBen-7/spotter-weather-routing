@@ -8,9 +8,14 @@
   returned; `progress` has distance and travel time; `TRAVEL_MODE` and `COUNTRY` sections are
   present (without them every route is excluded); the destination ETA drift is near zero.
 - **Not deployed to Render.**
-- **TomTom terms.** Whether TomTom results may be displayed on a non-TomTom map
-  (MapLibre with OpenFreeMap), and what attribution is required, has not been reviewed.
-  Check this before building the map.
+- **TomTom terms.** The developer terms that govern an API key could not be read, so it is not
+  established that TomTom results may be shown on a MapLibre/OpenFreeMap map, or what
+  attribution they need. See [attribution and terms](../research/attribution-and-terms.md).
+- **Client address behind Render.** Render's documentation does not describe
+  `X-Forwarded-For`. `TRUSTED_PROXY_COUNT=1` is an assumption to verify after deploying
+  ([how](../../backend/README.md#verify-the-rate-limit)). If the last entry is a shared proxy
+  address, unrelated users will share one limit. If Render passes a client's header through
+  without adding to it, the limit can be bypassed.
 - The geocoding confidence threshold (0.6) has not been tuned against real queries.
 
 ## Product limitations
@@ -28,8 +33,8 @@
 - Open-Meteo does not expose when a model run was issued or where resolution becomes coarser.
 - The forecast horizon is taken as today (UTC) plus 15 days, matching the range the API
   reported on 2026-12-05.
-- Canada transit is allowed with a disclosure; Mexico is not. See the conflict note in the
-  design decisions.
+- Canadian transit is allowed with complete weather coverage and a disclosure; Mexico is not.
+  The check relies on the countries TomTom reports.
 - TomTom may return fewer than three alternatives. None are invented.
 
 ## Operational limitations
@@ -41,8 +46,12 @@
   a dozen such analyses fit in a day.
 - Pacing state is in memory: one process only, reset on restart.
 - No weather or route cache: repeating a request repeats the provider calls.
-- **The API has no authentication or per-client rate limit**, so anyone who knows the URL can
-  consume the TomTom and Open-Meteo quotas. CORS does not prevent this.
+- **The API has no authentication.** Route analyses are limited per IP (10 per minute by
+  default), which slows a single client but does not cap daily or total use: one address can
+  still exhaust the Open-Meteo allowance, and many addresses are not limited together. CORS
+  does not prevent this.
+- Rate-limit counters are in process memory: they reset on restart or when the free instance
+  sleeps, and users behind one shared address share a limit. Invalid requests count.
 - Large responses: a 2,800-mile, three-route comparison measured about 4 MB of JSON
   (about 0.5 MB gzipped) on synthetic geometry.
 - Render's free plan sleeps when idle; the first request then takes about a minute.

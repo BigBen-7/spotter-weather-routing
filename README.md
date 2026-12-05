@@ -21,3 +21,4 @@ Planned hosting: Render (backend) and Vercel (frontend). Nothing is deployed yet
 - [Known limitations](docs/backend/limitations.md)
 - [Design decisions](docs/engineering/decisions/0001-backend-design.md)
 - [Provider research](docs/research/providers.md)
+- [Attribution and terms review](docs/research/attribution-and-terms.md)

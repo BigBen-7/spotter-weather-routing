@@ -1,5 +1,6 @@
 """End-to-end through the real views, services and adapters; only HTTP is faked."""
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -7,9 +8,11 @@ import httpx
 import pytest
 from django.conf import settings
 from django.db import connections
-from rest_framework.test import APIClient
+from rest_framework.request import Request
+from rest_framework.test import APIClient, APIRequestFactory
 
 from spotter.api import dependencies
+from spotter.api.throttling import RouteAnalysisThrottle
 from spotter.providers.ratelimit import SlidingWindowLimiter
 from tests.fakes import FakeProviders, geocode_json, lat_at_mile, mile_at_lat, route_json
 
@@ -258,6 +261,17 @@ def test_canada_transit_is_allowed_and_disclosed(fake, api):
     assert route["status"] == "eligible"
     assert route["countries"] == ["USA", "CAN"]
     assert "cross_border" in {n["code"] for n in route["notices"]}
+
+
+def test_canada_transit_needs_complete_weather(fake, api):
+    fake.routes = [route_json(countries=("USA", "CAN", "USA"))]
+    fake.weather = lambda lat, lon, ts: {"wind_speed_10m": None}
+    data = analyse_ok(api)
+    route = data["routes"][0]
+    assert route["status"] == "excluded"
+    assert reason_codes(route) == {"incomplete_weather"}
+    assert "cross_border" in {n["code"] for n in route["notices"]}
+    assert data["recommendation"]["route_id"] is None
 
 
 @pytest.mark.parametrize(
@@ -568,3 +582,103 @@ def test_default_dependencies_are_wired(settings):
     assert dependencies.tomtom_client()
     assert dependencies.openmeteo_client().batch_size == 100
     assert dependencies.weather_limiter() is dependencies.weather_limiter()
+
+
+# --- Rate limiting ----------------------------------------------------------
+
+
+def send(api, ip="203.0.113.1", **headers):
+    """An empty, invalid POST: it counts towards the limit and calls no provider."""
+    return api.post(URL, {}, format="json", REMOTE_ADDR=ip, **headers)
+
+
+@pytest.fixture
+def limit_two(settings):
+    settings.ROUTE_ANALYSIS_RATE_LIMIT = "2/min"
+
+
+def trust_proxies(settings, count):
+    settings.REST_FRAMEWORK = {**settings.REST_FRAMEWORK, "NUM_PROXIES": count}
+
+
+def test_ten_per_minute_then_throttled(api):
+    assert [send(api).status_code for _ in range(11)] == [400] * 10 + [429]
+
+
+def test_allowed_then_throttled(fake, api, limit_two):
+    ip = {"REMOTE_ADDR": "203.0.113.1"}
+    for _ in range(2):
+        assert api.post(URL, payload(), format="json", **ip).status_code == 200
+    seen = len(fake.requests)
+
+    response = api.post(URL, payload(), format="json", **ip)
+
+    assert response.status_code == 429
+    error = response.json()["error"]
+    assert error["code"] == "rate_limited"
+    assert 1 <= error["details"]["retry_after_seconds"] <= 60
+    assert int(response["Retry-After"]) <= 60
+    assert len(fake.requests) == seen  # no quota spent
+
+
+def test_each_address_has_its_own_limit(api, limit_two):
+    assert [send(api).status_code for _ in range(3)] == [400, 400, 429]
+    assert send(api, ip="203.0.113.2").status_code == 400
+
+
+def test_limit_resets_and_rejected_requests_do_not_extend_it(api, limit_two, monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(RouteAnalysisThrottle, "timer", staticmethod(lambda: now[0]))
+    assert [send(api).status_code for _ in range(2)] == [400, 400]
+    now[0] += 59
+    rejected = send(api)
+    assert rejected.status_code == 429
+    assert rejected.json()["error"]["details"]["retry_after_seconds"] == 1
+    now[0] += 1
+    assert send(api).status_code == 400
+
+
+def test_only_analysis_posts_are_limited(api, limit_two):
+    for _ in range(5):
+        assert api.get("/api/v1/health").status_code == 200
+        assert api.get(URL, REMOTE_ADDR="203.0.113.1").status_code == 405
+        preflight = api.options(
+            URL,
+            REMOTE_ADDR="203.0.113.1",
+            HTTP_ORIGIN="http://localhost:3000",
+            HTTP_ACCESS_CONTROL_REQUEST_METHOD="POST",
+        )
+        assert preflight.status_code == 200
+    assert send(api).status_code == 400
+
+
+def test_throttled_response_is_readable_cross_origin(api, limit_two):
+    origin = "http://localhost:3000"
+    responses = [send(api, HTTP_ORIGIN=origin) for _ in range(3)]
+    assert responses[-1].status_code == 429
+    assert responses[-1]["access-control-allow-origin"] == origin
+
+
+def test_forwarded_header_is_ignored_without_a_trusted_proxy(api, limit_two):
+    statuses = [send(api, HTTP_X_FORWARDED_FOR=f"198.51.100.{n}").status_code for n in range(3)]
+    assert statuses == [400, 400, 429]
+
+
+def test_behind_one_proxy_the_last_forwarded_address_is_the_client(api, limit_two, settings):
+    trust_proxies(settings, 1)
+    # A client can prepend anything; the proxy's own entry is last.
+    spoofed = [
+        send(api, HTTP_X_FORWARDED_FOR=f"10.0.0.{n}, 198.51.100.7").status_code for n in range(3)
+    ]
+    assert spoofed == [400, 400, 429]
+    assert send(api, HTTP_X_FORWARDED_FOR="198.51.100.8").status_code == 400
+
+
+def test_concurrent_requests_cannot_exceed_the_limit(settings):
+    settings.ROUTE_ANALYSIS_RATE_LIMIT = "5/min"
+    request = Request(APIRequestFactory().post(URL, REMOTE_ADDR="203.0.113.9"))
+    with ThreadPoolExecutor(max_workers=16) as pool:
+        allowed = list(
+            pool.map(lambda _: RouteAnalysisThrottle().allow_request(request, None), range(64))
+        )
+    assert sum(allowed) == 5
