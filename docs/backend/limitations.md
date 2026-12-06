@@ -2,12 +2,12 @@
 
 ## Not yet verified
 
-- **No live TomTom call has been made** (no API key was available). Request parameters and
-  response parsing follow TomTom's published Routing v1 and Geocoding v2 documentation and are
-  tested only against mocks. Run `scripts/live_smoke.py` and confirm: truck alternatives are
-  returned; `progress` has distance and travel time; `TRAVEL_MODE` and `COUNTRY` sections are
-  present (without them every route is excluded); the destination ETA drift is near zero.
-- **Not deployed to Render.**
+- **One live analysis only** (Denver to Omaha, 2026-12-06): three routes, all in the USA,
+  with complete weather and every checkpoint low risk. Not observed live: high-risk and cargo
+  rules, border crossings, Canadian transit, `avoid=borderCrossings`, long routes and weather
+  pacing, and destination ETA drift. `scripts/live_smoke.py` has not been run.
+- **Two real client networks have not been compared on Render.** Distinct addresses get
+  distinct limits in the automated tests; live, only one client address has been observed.
 - **TomTom terms.** The developer terms that govern an API key could not be read, so it is not
   established that TomTom results may be shown on a MapLibre/OpenFreeMap map, or what
   attribution they need. See [attribution and terms](../research/attribution-and-terms.md).

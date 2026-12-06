@@ -11,11 +11,12 @@ cd backend
 .venv/bin/ruff format --check .
 ```
 
-## Results (2026-12-05, Python 3.13.3, macOS)
+## Results (2026-12-06, Python 3.13.3, macOS)
 
-- **374 passed, 0 failed, 0 skipped.** Warnings are treated as errors.
+- **403 passed, 0 failed, 0 skipped.** Warnings are treated as errors.
 - Coverage (statements and branches): **98%**. `domain/`, `providers/openmeteo.py`,
-  `providers/ratelimit.py`, `services/analysis.py` and `api/throttling.py` are at 100%.
+  `providers/ratelimit.py`, `services/analysis.py`, `api/client_ip.py` and `api/throttling.py`
+  are at 100%.
   Some of `config/settings.py` runs only in subprocess tests, which coverage does not measure,
   and `config/wsgi.py` is only exercised by running the server.
 - `ruff check` and `ruff format --check`: clean.
@@ -30,16 +31,12 @@ cd backend
 | `test_forecast_and_time.py` | 37 | Units, timestamp alignment, heatmap hours, DST, geographic scope |
 | `test_metrics_and_ranking.py` | 18 | Risk miles, buckets, average, each ranking criterion, ties |
 | `test_providers.py` | 76 | Requests, parsing, failures, retry, rate limiting, partial data |
-| `test_api.py` | 99 | End-to-end workflow, eligibility, validation, errors, CORS, rate limit, no database |
-| `test_settings.py` | 7 | Production settings and rate-limit configuration in a fresh interpreter |
+| `test_api.py` | 98 | End-to-end workflow, eligibility, validation, errors, CORS, rate limit, no database |
+| `test_client_ip.py` | 27 | Client address choice, forged headers, throttle keys, what is logged |
+| `test_settings.py` | 10 | Production settings and rate-limit configuration in a fresh interpreter |
 
 ## Other checks run
 
-- **Rate limit under local gunicorn** (one worker, eight threads): with no trusted proxy, ten
-  requests with different forged `X-Forwarded-For` values returned 400 and the next two 429,
-  with `Retry-After`, the CORS header and the `rate_limited` body. With one trusted proxy, a
-  forged prefix did not evade the limit and a different final address was not throttled. The
-  proxy header was simulated; Render itself is untested.
 - **Gunicorn, production settings, locally:** health 200; invalid weight 400; no TomTom key
   503 `provider_not_configured`; unknown path JSON 404; disallowed host 400.
 - **Live Open-Meteo, through the real adapter:** time zones for Chicago and Phoenix; 150
@@ -48,10 +45,26 @@ cd backend
 - **Performance, synthetic data:** three 2,800-mile routes with 40,000 points each took about
   3 s of processing at 10-mile spacing, excluding provider latency.
 
+## Live on Render (2026-12-06)
+
+- **Deployment:** health 200 with `routing_configured: true`; Python 3.13.5; one gunicorn
+  worker, eight threads.
+- **One analysis, commit `e8b8d89`:** HTTP 200 in about 5 s; three TomTom truck routes; full
+  weather coverage; 49 heatmap hours.
+- **Client address, before the change:** the socket address of public requests was loopback,
+  so all clients using it would share one limit.
+- **Client address, commit `ca4fb12`,** from one machine with empty (invalid) payloads:
+  - ten requests returned 400 and the next two 429 with `Retry-After`, although most carried
+    different forged `X-Forwarded-For` values and one a forged `CF_Connecting_IP`;
+  - the logged requests all had `source=cf-connecting-ip`, `fallback=no` and the same hash;
+  - requests sending their own `CF-Connecting-IP` got `403 error code: 1000` from Cloudflare
+    and did not reach the app.
+- IPv4 and IPv6 commands from the test machine reached Cloudflare as the same IPv4 address, so
+  they did not count as two clients, and no IPv6 client has been observed.
+
 ## Not run
 
-Live TomTom geocoding or routing (no key), so `avoid=borderCrossings` is confirmed only as
-being sent, not for its effect. Also not run: any Render deployment, including client
-address detection for the rate limit. Open-Meteo was not re-tested for this revision; its
-adapter is unchanged. See
+A comparison of two client networks on Render, so distinct live identities are unconfirmed.
+`scripts/live_smoke.py`, and any live analysis crossing a border or with high-risk weather.
+Open-Meteo was not re-tested separately; its adapter is unchanged. See
 [limitations](limitations.md).
