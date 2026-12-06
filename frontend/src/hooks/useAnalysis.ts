@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { analyseRoute, ApiError } from "@/lib/api/client";
+import { cooldownSeconds } from "@/lib/api/errors";
 import type { AnalysisRequest, AnalysisResponse } from "@/lib/api/types";
 
 export type AnalysisState =
@@ -40,8 +41,8 @@ export function useAnalysis() {
         cause instanceof ApiError
           ? cause
           : new ApiError("bad_response", "The service's answer could not be processed.");
-      const wait = error.status === 429 ? error.details.retry_after_seconds : null;
-      if (wait && wait > 0) setRetryAt(Date.now() + wait * 1000);
+      const wait = cooldownSeconds(error);
+      if (wait) setRetryAt(Date.now() + wait * 1000);
       setState(
         error.kind === "cancelled" ? { status: "idle" } : { status: "error", request, error },
       );

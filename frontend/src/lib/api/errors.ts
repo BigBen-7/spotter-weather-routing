@@ -18,7 +18,10 @@ export interface ErrorPresentation {
   /** What the user can do next. */
   hint: string;
   fieldErrors: Partial<Record<FormFieldName, string>>;
-  /** Present only for HTTP 429. */
+  /**
+   * How long the server asked the user to wait: for Spotter's own HTTP 429, or a provider's
+   * limit (HTTP 503 `provider_rate_limited`). Null when none was given; never invented.
+   */
   retryAfterSeconds: number | null;
   /** Whether sending the same request again can help. */
   retryable: boolean;
@@ -91,6 +94,27 @@ const BY_CODE: Record<string, { title: string; hint: string; retryable?: boolean
   },
 };
 
+/**
+ * The wait the server asked for, from the response body. Only the two kinds of rate limit carry
+ * one: Spotter's own (HTTP 429, `rate_limited`) and a data provider's (HTTP 503,
+ * `provider_rate_limited`). They stay separate errors; they share only this rule.
+ */
+export function cooldownSeconds(error: ApiError): number | null {
+  const limited =
+    error.status === 429 || (error.status === 503 && error.code === "provider_rate_limited");
+  if (!limited) return null;
+  const seconds = error.details.retry_after_seconds;
+  return typeof seconds === "number" && Number.isFinite(seconds) && seconds > 0 ? seconds : null;
+}
+
+function providerLimitHint(provider: string | undefined): string {
+  const who =
+    provider === "Open-Meteo"
+      ? "The weather provider (Open-Meteo)"
+      : (provider ?? "A data provider");
+  return `${who} is temporarily limiting requests. Spotter will not retry by itself.`;
+}
+
 export function presentError(error: ApiError): ErrorPresentation {
   const base: ErrorPresentation = {
     title: "The comparison could not be completed",
@@ -137,9 +161,9 @@ export function presentError(error: ApiError): ErrorPresentation {
     retryable: known ? (known.retryable ?? false) : (error.status ?? 500) >= 500,
   };
 
-  if (error.status === 429) {
-    const seconds = error.details.retry_after_seconds;
-    presentation.retryAfterSeconds = typeof seconds === "number" && seconds > 0 ? seconds : null;
+  presentation.retryAfterSeconds = cooldownSeconds(error);
+  if (presentation.retryAfterSeconds !== null && error.code === "provider_rate_limited") {
+    presentation.hint = providerLimitHint(error.details.provider);
   }
 
   for (const [name, messages] of Object.entries(error.details.fields ?? {})) {

@@ -12,7 +12,11 @@ Date: 2026-12-06. Setup, tests and deployment steps: [frontend README](../../../
 - **Responses are checked at the boundary** for the fields the UI reads, so a changed or broken
   response shows an error instead of a half-drawn comparison.
 - **No automatic retries.** An analysis spends provider quota and counts against the rate
-  limit. A 429 shows a countdown from `retry_after_seconds` and a manual retry.
+  limit. A 429 shows a countdown from `retry_after_seconds` and a manual retry. So does a
+  provider's limit (HTTP 503, `provider_rate_limited`) when the API gives a duration: Try again
+  and the form stay disabled until it ends, then one request is allowed. Without a duration
+  no countdown is shown and none is invented. Spotter's own 429 and the provider's 503 stay
+  separate errors with their own wording.
 - **Timeouts:** 190 s for analysis and 90 s for health, to allow for a sleeping Render instance.
 
 ## Map

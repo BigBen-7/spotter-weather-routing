@@ -254,6 +254,43 @@ test.describe("desktop", () => {
     expect(posts.map((p) => p.departure_time_fold)).toEqual([undefined, "earlier", "earlier"]);
   });
 
+  test("waits out a weather provider's rate limit before one more request", async ({ page }) => {
+    await page.clock.install();
+    const posts = await mockServices(page, [
+      fail(503, "provider_rate_limited", "Open-Meteo rate limit reached.", {
+        provider: "Open-Meteo",
+        retry_after_seconds: 900,
+      }),
+      succeed(data),
+    ]);
+    await page.goto("/");
+    await fillAndSubmit(page);
+
+    const alert = page.locator("section.panel-error");
+    await expect(alert).toContainText("A data provider's limit is reached");
+    await expect(alert).toContainText("The weather provider (Open-Meteo) is temporarily limiting");
+    await expect(alert).toContainText("You can try again in 15 min.");
+    const retry = alert.getByRole("button", { name: "Try again" });
+    await expect(retry).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Try again in 15 min" })).toBeDisabled();
+
+    await page.clock.fastForward(600_000);
+    await expect(alert).toContainText(/You can try again in 5 min( \d+ s)?\./);
+    await expect(retry).toBeDisabled();
+    await page.clock.fastForward(298_000);
+    await expect(retry).toBeDisabled();
+    expect(posts).toHaveLength(1); // nothing was sent while waiting
+
+    await page.clock.fastForward(3_000);
+    await expect(alert).toContainText("You can try again now.");
+    await expect(retry).toBeEnabled();
+    expect(posts).toHaveLength(1);
+
+    await retry.click();
+    await expect(page.getByTestId("recommendation")).toBeVisible();
+    expect(posts).toHaveLength(2);
+  });
+
   test("has no detectable accessibility violations", async ({ page }) => {
     await mockServices(page, [succeed(data)]);
     await page.goto("/");

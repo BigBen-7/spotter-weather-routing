@@ -200,6 +200,71 @@ describe("presentError", () => {
     expect(api(429, "rate_limited", { retry_after_seconds: null }).retryAfterSeconds).toBeNull();
   });
 
+  describe("a data provider's rate limit", () => {
+    const provider = { provider: "Open-Meteo" };
+
+    it("takes the cooldown the server gave and says who is limiting", () => {
+      const shown = api(503, "provider_rate_limited", {
+        ...provider,
+        retry_after_seconds: 900,
+      });
+      expect(shown.title).toBe("A data provider's limit is reached");
+      expect(shown.retryAfterSeconds).toBe(900);
+      expect(shown.hint).toBe(
+        "The weather provider (Open-Meteo) is temporarily limiting requests. Spotter will not retry by itself.",
+      );
+      expect(shown.retryable).toBe(true);
+    });
+
+    it("names another provider as given", () => {
+      const shown = api(503, "provider_rate_limited", {
+        provider: "TomTom",
+        retry_after_seconds: 30,
+      });
+      expect(shown.hint).toMatch(/^TomTom is temporarily limiting requests/);
+    });
+
+    it("invents no cooldown when the server gave none", () => {
+      for (const details of [provider, { ...provider, retry_after_seconds: null }]) {
+        const shown = api(503, "provider_rate_limited", details);
+        expect(shown.retryAfterSeconds).toBeNull();
+        expect(shown.hint).toBe("Try again later.");
+        expect(shown.retryable).toBe(true);
+      }
+    });
+
+    it.each([0, -5, "900", Number.POSITIVE_INFINITY, null, {}])(
+      "ignores an unusable duration (%s)",
+      (value) => {
+        const shown = api(503, "provider_rate_limited", {
+          ...provider,
+          retry_after_seconds: value as number,
+        });
+        expect(shown.retryAfterSeconds).toBeNull();
+        expect(shown.hint).toBe("Try again later.");
+      },
+    );
+
+    it("is not confused with Spotter's own limit or other failures", () => {
+      const own = api(429, "rate_limited", { retry_after_seconds: 42 });
+      expect(own.title).toBe("Too many requests");
+      expect(own.hint).toBe("Wait before comparing again. Spotter will not retry by itself.");
+
+      // Only the provider's limit, at HTTP 503, carries a provider cooldown.
+      for (const [status, code] of [
+        [503, "provider_not_configured"],
+        [502, "provider_error"],
+        [504, "provider_timeout"],
+        [502, "provider_rate_limited"],
+        [500, "internal_error"],
+      ] as const) {
+        expect(api(status, code, { ...provider, retry_after_seconds: 900 }).retryAfterSeconds).toBe(
+          null,
+        );
+      }
+    });
+  });
+
   it.each([
     ["network", "Can't reach Spotter's service"],
     ["timeout", "The comparison timed out"],

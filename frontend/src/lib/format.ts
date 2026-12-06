@@ -52,6 +52,18 @@ export function formatDuration(seconds: number): string {
   return `${rest} min`;
 }
 
+/** A countdown: "30 seconds", "2 min 5 s". `short` gives "30 s" for a button. */
+export function formatWait(seconds: number, short = false): string {
+  const whole = Math.max(0, Math.ceil(seconds));
+  if (whole < 120) {
+    if (short) return `${whole} s`;
+    return whole === 1 ? "1 second" : `${whole} seconds`;
+  }
+  const minutes = Math.floor(whole / 60);
+  const rest = whole % 60;
+  return rest === 0 ? `${minutes} min` : `${minutes} min ${rest} s`;
+}
+
 export function formatWeight(pounds: number): string {
   return `${pounds.toLocaleString("en-US", { maximumFractionDigits: 2 })} lb`;
 }

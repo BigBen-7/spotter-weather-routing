@@ -638,6 +638,129 @@ describe("failures", () => {
     expect(posts).toHaveLength(1);
   });
 
+  describe("a data provider's rate limit", () => {
+    const limited = (details: Record<string, unknown>) => () =>
+      errorResponse(503, "provider_rate_limited", "Open-Meteo rate limit reached.", {
+        provider: "Open-Meteo",
+        ...details,
+      });
+    const tryAgain = () => screen.getByRole("button", { name: "Try again" });
+
+    async function start(...responses: Responder[]) {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      const server = api(...responses);
+      render(<Workspace />);
+      await fillTrip(user);
+      await user.click(submitButton());
+      const alert = await screen.findByRole("alert");
+      return { user, alert, ...server };
+    }
+
+    it("counts the cooldown down, keeps Try again off until it ends, then allows one request", async () => {
+      const { user, alert, posts } = await start(
+        limited({ retry_after_seconds: 900 }),
+        ok(fixture("three")),
+      );
+      expect(alert).toHaveTextContent("A data provider's limit is reached");
+      expect(alert).toHaveTextContent("The weather provider (Open-Meteo) is temporarily limiting");
+      expect(alert).toHaveTextContent(/You can try again in 15 min\./);
+      expect(tryAgain()).toBeDisabled();
+      expect(submitButton()).toBeDisabled();
+      expect(submitButton()).toHaveTextContent("Try again in 15 min");
+
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+      expect(alert).toHaveTextContent(/You can try again in (14 min|13 min 59 s)\./);
+      await act(() => vi.advanceTimersByTimeAsync(780_000));
+      expect(alert).toHaveTextContent(/You can try again in (60|59) seconds/);
+      expect(tryAgain()).toBeDisabled();
+
+      await act(() => vi.advanceTimersByTimeAsync(58_000));
+      expect(alert).toHaveTextContent(/You can try again in [12] seconds?\./);
+      expect(tryAgain()).toBeDisabled();
+      expect(posts).toHaveLength(1); // nothing was sent by itself
+
+      await act(() => vi.advanceTimersByTimeAsync(3_000));
+      expect(alert).toHaveTextContent("You can try again now.");
+      expect(tryAgain()).toBeEnabled();
+      expect(submitButton()).toBeEnabled();
+      expect(posts).toHaveLength(1);
+
+      // Two clicks in one moment still send a single request.
+      const button = tryAgain();
+      act(() => {
+        fireEvent.click(button);
+        fireEvent.click(button);
+      });
+      expect(await screen.findByTestId("recommendation")).toBeInTheDocument();
+      expect(posts).toHaveLength(2);
+      await user.click(screen.getByRole("button", { name: /map: route 2/ }));
+      expect(posts).toHaveLength(2);
+    });
+
+    it("blocks the form, even after an edit, until the cooldown ends", async () => {
+      const { user, posts } = await start(limited({ retry_after_seconds: 90 }));
+      await user.type(field(/Destination/), "x");
+      expect(submitButton()).toBeDisabled();
+      fireEvent.submit(screen.getByRole("form", { name: "Trip details" }));
+      await act(() => vi.advanceTimersByTimeAsync(91_000));
+      expect(submitButton()).toBeEnabled();
+      expect(posts).toHaveLength(1);
+    });
+
+    it("shows no countdown and keeps Try again available when no duration was given", async () => {
+      const { user, alert, posts } = await start(limited({}), ok(fixture("three")));
+      expect(alert).toHaveTextContent("A data provider's limit is reached");
+      expect(alert).toHaveTextContent("Try again later.");
+      expect(alert).not.toHaveTextContent(/temporarily limiting/);
+      expect(alert).not.toHaveTextContent(/You can try again/);
+      expect(tryAgain()).toBeEnabled();
+
+      await act(() => vi.advanceTimersByTimeAsync(120_000));
+      expect(posts).toHaveLength(1); // still nothing automatic
+
+      await user.click(tryAgain());
+      expect(await screen.findByTestId("recommendation")).toBeInTheDocument();
+      expect(posts).toHaveLength(2);
+    });
+
+    it("treats an unusable duration as none", async () => {
+      const { alert } = await start(limited({ retry_after_seconds: "900" }));
+      expect(alert).not.toHaveTextContent(/You can try again/);
+      expect(tryAgain()).toBeEnabled();
+    });
+
+    it("leaves Spotter's own 429 as it was", async () => {
+      const { alert, posts } = await start(
+        () =>
+          errorResponse(429, "rate_limited", "Too many route analyses from your address.", {
+            retry_after_seconds: 30,
+          }),
+        ok(fixture("three")),
+      );
+      expect(alert).toHaveTextContent("Too many requests");
+      expect(alert).toHaveTextContent("Wait before comparing again.");
+      expect(alert).not.toHaveTextContent(/weather provider/);
+      expect(alert).toHaveTextContent(/You can try again in (30|29) seconds\./);
+      expect(tryAgain()).toBeDisabled();
+      await act(() => vi.advanceTimersByTimeAsync(31_000));
+      expect(tryAgain()).toBeEnabled();
+      expect(posts).toHaveLength(1);
+    });
+
+    it("gives other provider failures no countdown", async () => {
+      const { alert } = await start(() =>
+        errorResponse(502, "provider_error", "TomTom is unavailable.", {
+          provider: "TomTom",
+          retry_after_seconds: 900,
+        }),
+      );
+      expect(alert).toHaveTextContent("A data provider failed");
+      expect(alert).not.toHaveTextContent(/You can try again/);
+      expect(tryAgain()).toBeEnabled();
+    });
+  });
+
   it("asks which repeated hour was meant and resubmits with the fold", async () => {
     const { user, alert, posts } = await fail(
       () =>

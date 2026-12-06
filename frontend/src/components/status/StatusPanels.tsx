@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ErrorPresentation } from "@/lib/api/errors";
 import type { DepartureFold } from "@/lib/api/types";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, formatWait } from "@/lib/format";
 
 /** A panel can appear below the trip form's fold on short screens, so bring it into view. */
 function reveal(panel: HTMLElement | null) {
@@ -72,7 +72,7 @@ export function ErrorPanel({ error, waitSeconds, onRetry }: ErrorPanelProps) {
       {limited && (
         <p className="mt-2 text-sm font-semibold">
           {waitSeconds > 0
-            ? `You can try again in ${waitSeconds} seconds.`
+            ? `You can try again in ${formatWait(waitSeconds)}.`
             : "You can try again now."}
         </p>
       )}

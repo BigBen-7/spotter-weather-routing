@@ -2,6 +2,7 @@ import {
   formatCoverage,
   formatDateTime,
   formatDuration,
+  formatWait,
   formatMiles,
   formatPrecipitation,
   formatSpeed,
@@ -40,6 +41,25 @@ describe("measurements", () => {
     expect(formatDuration(2_400)).toBe("40 min");
     expect(formatDuration(7_260)).toBe("2 h 1 min");
     expect(formatDuration(90_000)).toBe("1 d 1 h 0 min");
+  });
+});
+
+describe("waits", () => {
+  it("reads a countdown plainly", () => {
+    expect(formatWait(1)).toBe("1 second");
+    expect(formatWait(30)).toBe("30 seconds");
+    expect(formatWait(119)).toBe("119 seconds");
+    expect(formatWait(120)).toBe("2 min");
+    expect(formatWait(125)).toBe("2 min 5 s");
+    expect(formatWait(900)).toBe("15 min");
+    expect(formatWait(899)).toBe("14 min 59 s");
+    expect(formatWait(29.2)).toBe("30 seconds");
+    expect(formatWait(-3)).toBe("0 seconds");
+  });
+
+  it("has a short form for buttons", () => {
+    expect(formatWait(7, true)).toBe("7 s");
+    expect(formatWait(900, true)).toBe("15 min");
   });
 });
 

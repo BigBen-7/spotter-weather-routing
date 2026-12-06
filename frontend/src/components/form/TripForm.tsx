@@ -2,6 +2,7 @@
 
 import { useId, type FormEvent, type ReactNode, type Ref } from "react";
 import type { FormFieldName } from "@/lib/api/errors";
+import { formatWait } from "@/lib/format";
 import { CHECKPOINT_INTERVALS, MAX_PLACE_LENGTH, type FieldErrors } from "@/lib/form";
 import type { TripFormValues } from "@/lib/form";
 
@@ -185,7 +186,7 @@ export function TripForm(props: TripFormProps) {
         {busy
           ? "Comparing routes…"
           : waitSeconds > 0
-            ? `Try again in ${waitSeconds} s`
+            ? `Try again in ${formatWait(waitSeconds, true)}`
             : "Compare routes"}
       </button>
       <p className="field-hint mt-2">Trips must start and end in the contiguous United States.</p>

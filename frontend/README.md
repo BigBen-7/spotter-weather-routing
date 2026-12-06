@@ -120,10 +120,10 @@ Run that from the repository root after a change to the API contract.
 
 ## Test results (2026-12-06, Node 26.14.0, macOS)
 
-- Vitest: **172 passed, 0 failed, 0 skipped** in 8 files. Coverage of `src/` excluding
-  `src/app/`: 96.88% statements, 88.87% branches, 97.53% functions, 98.30% lines.
-- Playwright (Chromium, production build): **25 passed**, and 75 of 75 over three repeats.
-  Covers the main flows, map and heatmap state read back from MapLibre, the heatmap's colours
+- Vitest: **190 passed, 0 failed, 0 skipped** in 8 files. Coverage of `src/` excluding
+  `src/app/`: 96.94% statements, 89.17% branches, 97.56% functions, 98.33% lines.
+- Playwright (Chromium, production build): **26 passed** (the earlier 25 also passed three
+  times in a row). Covers the main flows, map and heatmap state read back from MapLibre, the heatmap's colours
   read from screenshots (all-Low, mixed and Unknown forecasts on one fixed route at +0, +12,
   +24 and +48 h, and zoom 4 to 12), keyboard use, an axe
   scan, text sizes, what is visible without scrolling at 1440×900 and 1280×720, and 320,
