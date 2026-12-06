@@ -509,3 +509,53 @@ def test_abandon_releases_only_unresolved_keys():
     assert claim.owned["a"].result == 1
     assert claim.owned["b"].result == "gone"
     assert len(cache) == 1
+
+
+# --- Open-Meteo's long cooldowns ---------------------------------------------------------------
+
+
+def test_a_daily_limit_pauses_calls_for_the_whole_time_open_meteo_asked():
+    rig = Rig()
+    rig.fake.overrides["weather"] = lambda request: httpx.Response(
+        429, headers={"Retry-After": "42177"}
+    )
+    results = rig.weather.forecasts(POINTS, T0, END)
+    assert [r.failure for r in results] == [RATE_LIMITED] * 3
+    assert rig.requests == 1  # far too long to wait for, so no retry
+    assert rig.limiter.cooldown_remaining() == pytest.approx(42_177)
+
+    for later in (3_600, 40_000):  # still paused: Open-Meteo is not asked
+        rig.limiter_clock.now = later
+        assert [r.failure for r in rig.weather.forecasts(POINTS, T0, END)] == [RATE_LIMITED] * 3
+        with pytest.raises(ProviderRateLimited) as error:
+            rig.weather.timezone_for(40, -100)
+        assert error.value.retry_after_seconds == pytest.approx(42_177 - later, abs=1)
+        assert error.value.local
+    assert rig.requests == 1
+    assert not rig.fake.calls("timezone")
+
+    rig.limiter_clock.now = 42_178  # the pause is over
+    assert rig.weather.forecasts(POINTS, T0, END)[0].failure == RATE_LIMITED
+    assert rig.requests == 2
+
+
+def test_a_wait_over_a_day_is_held_for_a_day():
+    rig = Rig()
+    rig.fake.overrides["timezone"] = lambda request: httpx.Response(
+        429, headers={"Retry-After": "500000"}
+    )
+    with pytest.raises(ProviderRateLimited) as error:
+        rig.weather.timezone_for(40, -100)
+    assert error.value.retry_after_seconds == 86_400
+    assert rig.limiter.cooldown_remaining() == pytest.approx(86_400)
+
+
+@pytest.mark.parametrize("header", [None, "soon", "-1", ""])
+def test_a_missing_or_malformed_header_still_pauses_for_the_fallback_minute(header):
+    rig = Rig()
+    headers = {} if header is None else {"Retry-After": header}
+    rig.fake.overrides["timezone"] = lambda request: httpx.Response(429, headers=headers)
+    with pytest.raises(ProviderRateLimited) as error:
+        rig.weather.timezone_for(40, -100)
+    assert error.value.retry_after_seconds == 60
+    assert rig.limiter.cooldown_remaining() == pytest.approx(60)

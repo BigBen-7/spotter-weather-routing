@@ -34,6 +34,9 @@ RATE_LIMITED = "rate_limited"
 # How long to stop calling Open-Meteo after it reports its limit without saying when to return.
 # Its per-minute allowance is the shortest window.
 DEFAULT_COOLDOWN_S = 60.0
+# The longest pause Spotter will hold for. Open-Meteo's daily limit answers with the time left
+# until it resets (42,177 s was seen), so this is a day. TomTom keeps the shorter default cap.
+MAX_COOLDOWN_S = 24 * 3600.0
 
 # What a forecast request asks for. They are part of the cache key, so the same values are used
 # to build the request.
@@ -143,6 +146,7 @@ class OpenMeteoClient:
                 sleep=self._sleep,
                 before_attempt=reserve,
                 max_retry_wait_s=self._max_retry_wait_s,
+                max_retry_after_s=MAX_COOLDOWN_S,
                 diagnose_locations=locations,
             )
         except ProviderRateLimited as exc:

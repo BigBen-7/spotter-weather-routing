@@ -24,8 +24,9 @@ RATE_LIMIT_RETRY_DELAY_S = 5.0
 # The longest pause Spotter will wait before a retry, unless the caller allows more. A longer
 # request from the provider means the retry is not made.
 MAX_RETRY_DELAY_S = 5.0
-# A Retry-After longer than this is reported as this, so one odd header cannot hold callers off
-# for hours.
+# The longest Retry-After honoured unless a provider's client allows more. A longer one is
+# reported as this, so one odd header cannot hold callers off for hours. TomTom uses this;
+# Open-Meteo passes its own, much longer, maximum (see providers/openmeteo.py).
 MAX_RETRY_AFTER_S = 900.0
 
 _DELTA_SECONDS = re.compile(r"\d+(\.\d+)?")
@@ -47,10 +48,15 @@ def _retry_after_uncapped(value: str | None, now: datetime | None = None) -> flo
     return max((when - (now or datetime.now(UTC))).total_seconds(), 0.0)
 
 
-def parse_retry_after(value: str | None, *, now: datetime | None = None) -> float | None:
-    """Seconds from a Retry-After header: delta-seconds or an HTTP date. None if unusable."""
+def parse_retry_after(
+    value: str | None, *, now: datetime | None = None, cap: float = MAX_RETRY_AFTER_S
+) -> float | None:
+    """Seconds from a Retry-After header: delta-seconds or an HTTP date, at most ``cap``.
+
+    None if the header is missing or unusable.
+    """
     seconds = _retry_after_uncapped(value, now)
-    return None if seconds is None else min(seconds, MAX_RETRY_AFTER_S)
+    return None if seconds is None else min(seconds, cap)
 
 
 # --- Diagnostics for a provider's HTTP 429 ------------------------------------------------
@@ -94,12 +100,16 @@ def _reason(response: httpx.Response) -> object:
 
 
 def log_rate_limit(
-    provider: str, response: httpx.Response, attempt: int, locations: int
+    provider: str,
+    response: httpx.Response,
+    attempt: int,
+    locations: int,
+    cap: float = MAX_RETRY_AFTER_S,
 ) -> tuple[float | None, float | None]:
     """Log one diagnostic line for a 429. Returns (requested seconds, seconds after the cap)."""
     raw = response.headers.get("Retry-After")
     requested = _retry_after_uncapped(raw)
-    effective = None if requested is None else min(requested, MAX_RETRY_AFTER_S)
+    effective = None if requested is None else min(requested, cap)
     logger.warning(
         "%s rate limit diagnostic: status=%s attempt=%s locations=%s retry_after_raw=%s "
         "retry_after_parsed_s=%s retry_after_effective_s=%s reason=%s",
@@ -124,6 +134,7 @@ def get_with_retry(
     sleep: Callable[[float], None] = time.sleep,
     before_attempt: Callable[[], None] = lambda: None,
     max_retry_wait_s: float = MAX_RETRY_DELAY_S,
+    max_retry_after_s: float = MAX_RETRY_AFTER_S,
     diagnose_locations: int | None = None,
 ) -> httpx.Response:
     """Return any non-transient response; raise ProviderError otherwise.
@@ -135,7 +146,8 @@ def get_with_retry(
 
     Failures are logged without the URL, which can carry an API key. When ``diagnose_locations``
     is given (the number of locations in the request), a 429 also logs one sanitized diagnostic
-    line, which has no effect on the retry.
+    line, which has no effect on the retry. A Retry-After above ``max_retry_after_s`` is
+    reported as that; the value on the raised error is the one callers should use.
     """
     error: ProviderError
     for attempt in (1, 2):
@@ -151,9 +163,11 @@ def get_with_retry(
         else:
             if response.status_code not in RETRY_STATUSES:
                 return response
-            retry_after = parse_retry_after(response.headers.get("Retry-After"))
+            retry_after = parse_retry_after(
+                response.headers.get("Retry-After"), cap=max_retry_after_s
+            )
             if response.status_code == 429 and diagnose_locations is not None:
-                log_rate_limit(provider, response, attempt, diagnose_locations)
+                log_rate_limit(provider, response, attempt, diagnose_locations, max_retry_after_s)
             if response.status_code == 429:
                 error = ProviderRateLimited(
                     provider, f"{provider} rate limit reached.", retry_after

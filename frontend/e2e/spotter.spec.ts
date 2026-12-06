@@ -291,6 +291,40 @@ test.describe("desktop", () => {
     expect(posts).toHaveLength(2);
   });
 
+  test("holds both controls for a daily limit of almost twelve hours", async ({ page }) => {
+    await page.clock.install();
+    const posts = await mockServices(page, [
+      fail(503, "provider_rate_limited", "Open-Meteo rate limit reached.", {
+        provider: "Open-Meteo",
+        retry_after_seconds: 42_177,
+      }),
+      succeed(data),
+    ]);
+    await page.goto("/");
+    await fillAndSubmit(page);
+
+    const alert = page.locator("section.panel-error");
+    await expect(alert).toContainText(/You can try again in 11 h 42 min \d+ s\./);
+    const retry = alert.getByRole("button", { name: "Try again" });
+    const submit = page.getByRole("button", { name: /^Try again in 11 h 4[23] min$/ });
+    await expect(retry).toBeDisabled();
+    await expect(submit).toBeDisabled();
+
+    await page.clock.fastForward(40_000_000);
+    await expect(alert).toContainText(/You can try again in 36 min \d+ s\./);
+    await expect(retry).toBeDisabled();
+    await expect(page.getByRole("button", { name: /^Try again in 36 min \d+ s$/ })).toBeDisabled();
+    expect(posts).toHaveLength(1);
+
+    await page.clock.fastForward(2_200_000);
+    await expect(alert).toContainText("You can try again now.");
+    await expect(retry).toBeEnabled();
+    expect(posts).toHaveLength(1);
+    await retry.click();
+    await expect(page.getByTestId("recommendation")).toBeVisible();
+    expect(posts).toHaveLength(2);
+  });
+
   test("has no detectable accessibility violations", async ({ page }) => {
     await mockServices(page, [succeed(data)]);
     await page.goto("/");

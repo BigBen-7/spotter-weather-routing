@@ -672,7 +672,7 @@ describe("failures", () => {
       await act(() => vi.advanceTimersByTimeAsync(60_000));
       expect(alert).toHaveTextContent(/You can try again in (14 min|13 min 59 s)\./);
       await act(() => vi.advanceTimersByTimeAsync(780_000));
-      expect(alert).toHaveTextContent(/You can try again in (60|59) seconds/);
+      expect(alert).toHaveTextContent(/You can try again in (1 min|59 seconds)/);
       expect(tryAgain()).toBeDisabled();
 
       await act(() => vi.advanceTimersByTimeAsync(58_000));
@@ -696,6 +696,45 @@ describe("failures", () => {
       expect(posts).toHaveLength(2);
       await user.click(screen.getByRole("button", { name: /map: route 2/ }));
       expect(posts).toHaveLength(2);
+    });
+
+    it("waits out a daily limit of nearly twelve hours before one more request", async () => {
+      const { alert, posts } = await start(
+        limited({ retry_after_seconds: 42_177 }),
+        ok(fixture("three")),
+      );
+      expect(alert).toHaveTextContent(/You can try again in 11 h 42 min (57|56) s\./);
+      expect(tryAgain()).toBeDisabled();
+      expect(submitButton()).toBeDisabled();
+      expect(submitButton()).toHaveTextContent("Try again in 11 h 43 min");
+
+      await act(() => vi.advanceTimersByTimeAsync(3_600_000));
+      expect(alert).toHaveTextContent(/You can try again in 10 h 42 min (5[0-9]) s\./);
+      expect(tryAgain()).toBeDisabled();
+
+      // Everything up to the last second: still waiting, nothing sent.
+      await act(() => vi.advanceTimersByTimeAsync(38_575_000));
+      expect(alert).toHaveTextContent(/You can try again in [1-2] seconds?\./);
+      expect(tryAgain()).toBeDisabled();
+      expect(submitButton()).toBeDisabled();
+      expect(posts).toHaveLength(1);
+
+      await act(() => vi.advanceTimersByTimeAsync(3_000));
+      expect(alert).toHaveTextContent("You can try again now.");
+      expect(tryAgain()).toBeEnabled();
+      expect(submitButton()).toBeEnabled();
+      expect(posts).toHaveLength(1);
+
+      fireEvent.click(tryAgain());
+      expect(await screen.findByTestId("recommendation")).toBeInTheDocument();
+      expect(posts).toHaveLength(2);
+    });
+
+    it("shows a wait of more than a day in days, hours and minutes", async () => {
+      const { alert } = await start(limited({ retry_after_seconds: 90_061 }));
+      expect(alert).toHaveTextContent(/You can try again in 1 d 1 h [12] min\./);
+      expect(submitButton()).toHaveTextContent(/Try again in 1 d 1 h [12] min/);
+      expect(tryAgain()).toBeDisabled();
     });
 
     it("blocks the form, even after an edit, until the cooldown ends", async () => {

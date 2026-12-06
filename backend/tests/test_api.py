@@ -858,3 +858,45 @@ def test_the_forecast_cache_is_shared_and_follows_the_settings(settings):
     dependencies.forecast_cache.cache_clear()
     assert dependencies.forecast_cache() is None
     dependencies.forecast_cache.cache_clear()
+
+
+def test_a_daily_limit_is_reported_in_full_and_blocks_later_requests_locally(fake, api):
+    fake.overrides["timezone"] = lambda request: httpx.Response(
+        429, headers={"Retry-After": "42177"}
+    )
+    first = post(api)
+    error = first.json()["error"]
+    assert first.status_code == 503 and error["code"] == "provider_rate_limited"
+    assert error["details"] == {"provider": "Open-Meteo", "retry_after_seconds": 42177}
+    assert first["Retry-After"] == "42177"
+    asked = len(fake.calls("timezone"))
+    assert asked == 1  # no retry for a wait that long
+
+    second = post(api)
+    again = second.json()["error"]
+    assert second.status_code == 503 and again["code"] == "provider_rate_limited"
+    assert 42000 <= again["details"]["retry_after_seconds"] <= 42177
+    assert second["Retry-After"] == str(again["details"]["retry_after_seconds"])
+    assert len(fake.calls("timezone")) == asked  # rejected here, without calling Open-Meteo
+    assert not fake.calls("weather")
+
+
+def test_a_wait_beyond_a_day_is_reported_as_a_day(fake, api):
+    fake.overrides["timezone"] = lambda request: httpx.Response(
+        429, headers={"Retry-After": "900000"}
+    )
+    response = post(api)
+    assert response.json()["error"]["details"]["retry_after_seconds"] == 86400
+    assert response["Retry-After"] == "86400"
+
+
+def test_a_tomtom_limit_keeps_its_900_second_cap(fake, api):
+    fake.overrides["geocode"] = lambda request: httpx.Response(
+        429, headers={"Retry-After": "42177"}
+    )
+    response = post(api)
+    assert response.status_code == 503
+    error = response.json()["error"]
+    assert error["details"] == {"provider": "TomTom", "retry_after_seconds": 900}
+    assert response["Retry-After"] == "900"
+    assert not fake.calls("timezone")

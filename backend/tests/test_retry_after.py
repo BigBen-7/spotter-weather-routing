@@ -143,3 +143,24 @@ def test_the_helper_is_used_by_tomtom_with_the_default_budget():
     tomtom, _ = make(handler=handler, sleeps=sleeps)
     assert tomtom.geocode("x").state_code == "NE"
     assert sleeps == [2.0]
+
+
+def test_the_cap_can_be_raised_for_one_provider_and_defaults_to_fifteen_minutes():
+    assert parse_retry_after("42177", now=NOW) == MAX_RETRY_AFTER_S
+    assert parse_retry_after("42177", now=NOW, cap=86_400) == 42_177.0
+    assert parse_retry_after("999999", now=NOW, cap=86_400) == 86_400.0
+    when = format_datetime(NOW + timedelta(hours=11, minutes=42), usegmt=True)
+    assert parse_retry_after(when, now=NOW, cap=86_400) == 42_120.0
+    assert parse_retry_after(when, now=NOW) == MAX_RETRY_AFTER_S
+    assert parse_retry_after("soon", now=NOW, cap=86_400) is None
+    assert parse_retry_after(None, now=NOW, cap=86_400) is None
+
+
+def test_tomtom_keeps_its_900_second_cap_and_does_not_retry_a_long_wait():
+    handler = replies(httpx.Response(429, headers={"Retry-After": "42177"}))
+    sleeps = []
+    tomtom, _ = make(handler=handler, sleeps=sleeps)
+    with pytest.raises(ProviderRateLimited) as error:
+        tomtom.geocode("x")
+    assert error.value.retry_after_seconds == MAX_RETRY_AFTER_S == 900.0
+    assert (sleeps, len(handler.seen)) == ([], 1)

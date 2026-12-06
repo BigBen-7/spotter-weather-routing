@@ -244,7 +244,8 @@ Every error has this shape:
 `provider_rate_limited` (HTTP 503) is a data provider's limit, or Spotter pausing its own calls to
 that provider. It is not the 429 `rate_limited` above, which is this API's per-client limit, and
 its `details.provider` names the provider. `retry_after_seconds` is how long to wait: Open-Meteo's
-`Retry-After` when it sends one (at most 900), otherwise 60 while Spotter pauses calls to it.
+`Retry-After` when it sends one (at most 86,400, one day; a daily limit has been seen as 42,177), TomTom's (at most 900), otherwise 60 while Spotter pauses calls to Open-Meteo.
+The body and the header always carry the same number, and it is the time Spotter really pauses.
 It is absent when Spotter's own call budget is used up. Retrying sooner is pointless and uses
 quota. The field and header are additions; no existing field changed.
 

@@ -60,8 +60,11 @@
   a full cache is about 13 MB or at worst about 80 MB. No route (TomTom) cache.
 - **Open-Meteo 429.** Open-Meteo's documentation does not describe its rate-limit response or
   a `Retry-After` header; Spotter uses one if it is sent. After a 429 Spotter stops calling
-  Open-Meteo for the time given (60 s if none), so repeat requests fail fast instead of adding
-  to the throttling. Cached forecasts are still served during that pause. Open-Meteo says
+  Open-Meteo for the time given, up to one day (60 s if none), so repeat requests fail fast
+  instead of adding to the throttling. Open-Meteo has answered a daily-limit 429 with 42,177 s
+  (about 11 h 43 min); Spotter held that in full. The pause is kept in process memory, so a
+  Render restart or sleep forgets it and the next request makes one more call. TomTom's
+  `Retry-After` is still capped at 900 s. Cached forecasts are still served during that pause. Open-Meteo says
   limits apply per IP and that hosts such as Render may be limited sooner than the published
   numbers.
 - **The API has no authentication.** Route analyses are limited per IP (10 per minute by

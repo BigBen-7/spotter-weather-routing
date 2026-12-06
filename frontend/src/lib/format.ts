@@ -52,16 +52,30 @@ export function formatDuration(seconds: number): string {
   return `${rest} min`;
 }
 
-/** A countdown: "30 seconds", "2 min 5 s". `short` gives "30 s" for a button. */
+/**
+ * A countdown, from seconds to days: "30 seconds", "1 min 30 s", "11 h 42 min 57 s",
+ * "1 d 2 h 3 min". Seconds are dropped where they are noise: from a day up everywhere, and from
+ * an hour up in the short form used on a button. Minutes then round up, so a wait is never
+ * shown as shorter than it is. `short` also gives "30 s" instead of "30 seconds".
+ */
 export function formatWait(seconds: number, short = false): string {
-  const whole = Math.max(0, Math.ceil(seconds));
-  if (whole < 120) {
-    if (short) return `${whole} s`;
-    return whole === 1 ? "1 second" : `${whole} seconds`;
+  const total = Math.max(0, Math.ceil(seconds));
+  if (total < 60) {
+    if (short) return `${total} s`;
+    return total === 1 ? "1 second" : `${total} seconds`;
   }
-  const minutes = Math.floor(whole / 60);
-  const rest = whole % 60;
-  return rest === 0 ? `${minutes} min` : `${minutes} min ${rest} s`;
+  const dropSeconds = total >= 86_400 || (short && total >= 3_600);
+  const shown = dropSeconds ? Math.ceil(total / 60) * 60 : total;
+  const parts: [number, string][] = [
+    [Math.floor(shown / 86_400), "d"],
+    [Math.floor((shown % 86_400) / 3_600), "h"],
+    [Math.floor((shown % 3_600) / 60), "min"],
+    [shown % 60, "s"],
+  ];
+  return parts
+    .filter(([value]) => value > 0)
+    .map(([value, unit]) => `${value} ${unit}`)
+    .join(" ");
 }
 
 export function formatWeight(pounds: number): string {

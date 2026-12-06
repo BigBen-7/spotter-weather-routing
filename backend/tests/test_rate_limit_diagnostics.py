@@ -10,6 +10,7 @@ import pytest
 
 from spotter.providers.errors import ProviderRateLimited
 from spotter.providers.http import MAX_RETRY_AFTER_S, log_rate_limit
+from spotter.providers.openmeteo import MAX_COOLDOWN_S
 from tests.fakes import FakeProviders, geocode_json
 from tests.test_providers import END, POINTS, T0, make, replies
 
@@ -61,11 +62,14 @@ def one_timezone_call(response, caplog):
         ("30", "30.0", "30.0"),
         ("1.5", "1.5", "1.5"),
         ("899", "899.0", "899.0"),
-        ("900", "900.0", "900.0"),  # exactly at the cap
-        ("901", "901.0", "900.0"),  # above it
-        ("86400", "86400.0", "900.0"),
-        ("999999999999", "999999999999.0", "900.0"),
-        ("9" * 400, "inf", "900.0"),  # too large for a float
+        ("900", "900.0", "900.0"),  # Open-Meteo's limit is not TomTom's 900 s
+        ("901", "901.0", "901.0"),
+        ("42177", "42177.0", "42177.0"),  # the value Open-Meteo sent in production
+        ("86399", "86399.0", "86399.0"),
+        ("86400", "86400.0", "86400.0"),  # exactly at the 24 hour maximum
+        ("86401", "86401.0", "86400.0"),  # above it
+        ("999999999999", "999999999999.0", "86400.0"),
+        ("9" * 400, "inf", "86400.0"),  # too large for a float
     ],
 )
 def test_numeric_retry_after(caplog, header, parsed, effective):
@@ -74,15 +78,18 @@ def test_numeric_retry_after(caplog, header, parsed, effective):
     assert (line["parsed"], line["effective"]) == (parsed, effective)
 
 
-def test_the_cap_in_the_log_is_the_cap_that_is_applied(caplog):
-    _, weather = make(handler=replies(limited({"Retry-After": "5000"})))
+@pytest.mark.parametrize(
+    ("header", "applied"), [("5000", 5000.0), ("42177", 42177.0), ("500000", 86400.0)]
+)
+def test_the_effective_value_in_the_log_is_the_one_applied(caplog, header, applied):
+    _, weather = make(handler=replies(limited({"Retry-After": header})))
     with (
         caplog.at_level(logging.DEBUG, logger="spotter"),
         pytest.raises(ProviderRateLimited) as err,
     ):
         weather.timezone_for(40.0, -100.0)
     [line] = diagnostics(caplog)
-    assert float(line["effective"]) == err.value.retry_after_seconds == MAX_RETRY_AFTER_S
+    assert float(line["effective"]) == err.value.retry_after_seconds == applied
 
 
 def test_http_date_retry_after(caplog):
@@ -94,13 +101,22 @@ def test_http_date_retry_after(caplog):
     assert line["effective"] == line["parsed"]
 
 
-def test_http_date_far_in_the_future_is_capped(caplog):
+def test_http_date_far_in_the_future_is_capped_at_a_day(caplog):
     when = datetime.now(UTC) + timedelta(days=2)
     [line] = one_timezone_call(
         limited({"Retry-After": format_datetime(when, usegmt=True)}), caplog
     )[:1]
     assert float(line["parsed"]) > 172_000
-    assert line["effective"] == "900.0"
+    assert line["effective"] == "86400.0"
+
+
+def test_an_http_date_hours_away_is_honoured_in_full(caplog):
+    when = datetime.now(UTC) + timedelta(hours=11, minutes=42)
+    [line] = one_timezone_call(
+        limited({"Retry-After": format_datetime(when, usegmt=True)}), caplog
+    )[:1]
+    assert 42_000 <= float(line["effective"]) <= 42_120
+    assert line["effective"] == line["parsed"]
 
 
 def test_http_date_in_the_past_means_no_wait(caplog):
@@ -178,7 +194,7 @@ def test_a_long_reason_is_cut_to_200_characters(caplog):
 def test_a_long_header_is_cut_to_64_characters(caplog):
     [line] = one_timezone_call(limited({"Retry-After": "7" * 500}), caplog)[:1]
     assert line["raw"] == '"' + "7" * 64 + '"'
-    assert line["effective"] == "900.0"
+    assert line["effective"] == "86400.0"
 
 
 def test_control_characters_and_non_ascii_cannot_forge_or_break_lines(caplog):
@@ -338,3 +354,8 @@ def test_a_geocode_style_success_after_a_429_still_returns_normally():
     handler = replies(limited({"Retry-After": "1"}), httpx.Response(200, json=geocode_json()))
     tomtom, _ = make(handler=handler, sleeps=[])
     assert tomtom.geocode("x").state_code == "NE"
+
+
+def test_the_two_maximums_are_a_day_for_open_meteo_and_fifteen_minutes_otherwise():
+    assert MAX_COOLDOWN_S == 24 * 3600
+    assert MAX_RETRY_AFTER_S == 900

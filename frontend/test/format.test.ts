@@ -45,21 +45,46 @@ describe("measurements", () => {
 });
 
 describe("waits", () => {
-  it("reads a countdown plainly", () => {
+  it("counts seconds, minutes, hours and days", () => {
     expect(formatWait(1)).toBe("1 second");
     expect(formatWait(30)).toBe("30 seconds");
-    expect(formatWait(119)).toBe("119 seconds");
-    expect(formatWait(120)).toBe("2 min");
+    expect(formatWait(59)).toBe("59 seconds");
+    expect(formatWait(60)).toBe("1 min");
+    expect(formatWait(90)).toBe("1 min 30 s");
+    expect(formatWait(119)).toBe("1 min 59 s");
     expect(formatWait(125)).toBe("2 min 5 s");
-    expect(formatWait(900)).toBe("15 min");
     expect(formatWait(899)).toBe("14 min 59 s");
-    expect(formatWait(29.2)).toBe("30 seconds");
-    expect(formatWait(-3)).toBe("0 seconds");
+    expect(formatWait(900)).toBe("15 min");
+    expect(formatWait(3_600)).toBe("1 h");
+    expect(formatWait(3_661)).toBe("1 h 1 min 1 s");
+    expect(formatWait(4_200)).toBe("1 h 10 min");
+    expect(formatWait(42_177)).toBe("11 h 42 min 57 s");
+    expect(formatWait(86_399)).toBe("23 h 59 min 59 s");
   });
 
-  it("has a short form for buttons", () => {
+  it("drops seconds from a day up and rounds minutes up", () => {
+    expect(formatWait(86_400)).toBe("1 d");
+    expect(formatWait(90_000)).toBe("1 d 1 h");
+    expect(formatWait(93_784)).toBe("1 d 2 h 4 min"); // 1 d 2 h 3 min 4 s
+    expect(formatWait(86_401)).toBe("1 d 1 min");
+    expect(formatWait(172_800 + 7_200 + 180)).toBe("2 d 2 h 3 min");
+  });
+
+  it("rounds fractions up and never goes below zero", () => {
+    expect(formatWait(29.2)).toBe("30 seconds");
+    expect(formatWait(0)).toBe("0 seconds");
+    expect(formatWait(-3)).toBe("0 seconds");
+    expect(formatWait(0.1)).toBe("1 second");
+  });
+
+  it("has a short form for buttons, without seconds from an hour up", () => {
     expect(formatWait(7, true)).toBe("7 s");
+    expect(formatWait(90, true)).toBe("1 min 30 s");
     expect(formatWait(900, true)).toBe("15 min");
+    expect(formatWait(3_599, true)).toBe("59 min 59 s");
+    expect(formatWait(4_200, true)).toBe("1 h 10 min");
+    expect(formatWait(42_177, true)).toBe("11 h 43 min"); // 11 h 42 min 57 s, rounded up
+    expect(formatWait(90_061, true)).toBe("1 d 1 h 2 min");
   });
 });
 

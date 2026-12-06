@@ -68,7 +68,8 @@ Not established:
 
 **429 handling** (`providers/http.py`, `providers/openmeteo.py`).
 
-- `Retry-After` is read as delta-seconds or an HTTP date, and reported up to 900 s. Anything
+- `Retry-After` is read as delta-seconds or an HTTP date. It is reported up to a maximum that
+  depends on the provider (see "Provider-specific cooldown maximums" below). Anything
   else (missing, empty, negative, `1e3`, `nan`) is unusable.
 - A requested wait within the request's budget (10 s for Open-Meteo, 5 s by default, so
   TomTom's retries are unchanged in that respect) is waited, then the single retry is made.
@@ -112,10 +113,49 @@ Open-Meteo rate limit diagnostic: status=429 attempt=1 locations=65 retry_after_
 
 - `retry_after_raw`: the header as sent, quoted, printable ASCII only, at most 64 characters, or
   `none`. `retry_after_parsed_s`: what it asks for before any cap (`none` if missing or
-  unreadable). `retry_after_effective_s`: after the 900 s cap. Parsed above effective means the
-  cap applied.
+  unreadable). `retry_after_effective_s`: after the provider's cap, the duration actually used (24 h for
+  Open-Meteo). Parsed above effective means the cap applied.
 - `reason`: the JSON body's `reason` string only, quoted, at most 200 characters, or `none` if
   the body is not JSON or has no string `reason`. Other body content is never read into the log.
 - `locations`: 1 for the time-zone lookup, otherwise the batch size.
 - Addresses, `key=`/`apikey=`/`token=` values and coordinate-like numbers in free text are
   replaced. The request URL, key and coordinates are never logged.
+
+## Provider-specific cooldown maximums (added 2026-12-06)
+
+**What the diagnostic showed.** A production 429 carried `Retry-After: 42177` and the reason
+"Daily API request limit exceeded. Please try again tomorrow." That is a daily limit on the
+shared Render address, not a burst. The single 900 s cap then reported 900 s and held calls for
+only 15 minutes, so a later analysis would have called Open-Meteo again, been refused again, and
+shown a countdown that was wrong by about 11 hours.
+
+**Decision.**
+
+- Each provider has its own maximum for a `Retry-After`. Open-Meteo: **24 hours**
+  (`MAX_COOLDOWN_S` in `providers/openmeteo.py`). TomTom: **900 s**, unchanged
+  (`MAX_RETRY_AFTER_S` in `providers/http.py`, the default). The maximum only stops a malformed
+  or absurd header from holding Spotter off for longer than a day.
+- The duration is parsed once, capped once, and that one **effective duration** is used for
+  everything: the provider cooldown, the error's `retry_after_seconds` (body), the
+  `Retry-After` response header, and `retry_after_effective_s` in the diagnostic line. They
+  cannot disagree.
+- During the cooldown, an analysis is rejected locally with the same 503 and the remaining time,
+  without calling Open-Meteo. Cached forecasts are still used first.
+- Unchanged: the cache, batching, pacing, the single retry (still not made for a wait above the
+  request's budget), and the 60 s fallback for a missing, empty, negative or malformed header.
+  HTTP dates and delta-seconds both work.
+- The frontend shows long waits in hours and days (`formatWait`) and keeps Try again and the
+  form disabled until the server's duration ends. It never invents a duration or retries by
+  itself.
+
+**Limits.** The cooldown is in process memory. A Render restart or sleep forgets it, and the
+next request costs one Open-Meteo call, which is refused and starts the cooldown again. The cause
+(Open-Meteo's per-IP limits on shared hosting) is not fixed by this change; an Open-Meteo API key
+is already supported through `OPEN_METEO_API_KEY` and is a separate decision.
+
+**Tests.** 42,177 s honoured through the adapter, the cache tests and the API; above a day
+capped at 86,400; the cooldown and the response using the same duration; a second request during
+the cooldown makes no Open-Meteo call; TomTom's 900 s cap and no-retry behaviour unchanged;
+missing and malformed headers fall back to 60 s; the diagnostic's effective value matches the
+duration applied. Frontend: `formatWait` from seconds to days, both controls disabled for a
+42,177 s wait and enabled when it ends, no automatic retry (Vitest and Playwright).
