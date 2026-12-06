@@ -14,4 +14,5 @@ ALLOWED_HOSTS = ["testserver"]
 CORS_ALLOWED_ORIGINS = ["http://localhost:3000"]
 # Pinned so a developer's own environment cannot change what the tests assert.
 ROUTE_ANALYSIS_RATE_LIMIT = "10/min"
+TRUST_CF_CONNECTING_IP = False
 REST_FRAMEWORK = {**REST_FRAMEWORK, "NUM_PROXIES": 0}  # noqa: F405

@@ -68,8 +68,11 @@ ROUTE_ANALYSIS_RATE_LIMIT = os.environ.get("ROUTE_ANALYSIS_RATE_LIMIT", "10/min"
 if not re.fullmatch(r"[1-9][0-9]*/[smhd][a-z]*", ROUTE_ANALYSIS_RATE_LIMIT):
     raise ImproperlyConfigured("ROUTE_ANALYSIS_RATE_LIMIT must look like '10/min'.")
 
-# How many proxies in front of the app append to X-Forwarded-For. With 0 the header is
-# ignored and the connecting address is used, so a client cannot choose its own identity.
+# Whether CF-Connecting-IP identifies the client for the rate limit. Enable it only behind a
+# proxy that overwrites the header, or a caller can choose their own identity.
+TRUST_CF_CONNECTING_IP = env_bool("TRUST_CF_CONNECTING_IP")
+
+# DRF's proxy setting. The rate limit no longer reads it: see spotter/api/client_ip.py.
 TRUSTED_PROXY_COUNT = int(os.environ.get("TRUSTED_PROXY_COUNT", "0"))
 if TRUSTED_PROXY_COUNT < 0:
     raise ImproperlyConfigured("TRUSTED_PROXY_COUNT cannot be negative.")

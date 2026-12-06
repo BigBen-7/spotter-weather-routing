@@ -10,6 +10,8 @@ import threading
 from django.conf import settings
 from rest_framework.throttling import SimpleRateThrottle
 
+from .client_ip import client_ip
+
 # DRF reads and then writes the request history; threads must not interleave the two.
 _lock = threading.Lock()
 
@@ -25,8 +27,7 @@ class RouteAnalysisThrottle(SimpleRateThrottle):
     def get_cache_key(self, request, view) -> str | None:
         if request.method != "POST":
             return None
-        # The client address honours REST_FRAMEWORK["NUM_PROXIES"].
-        return self.cache_format % {"scope": self.scope, "ident": self.get_ident(request)}
+        return self.cache_format % {"scope": self.scope, "ident": client_ip(request)}
 
     def allow_request(self, request, view) -> bool:
         with _lock:

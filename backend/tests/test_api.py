@@ -597,10 +597,6 @@ def limit_two(settings):
     settings.ROUTE_ANALYSIS_RATE_LIMIT = "2/min"
 
 
-def trust_proxies(settings, count):
-    settings.REST_FRAMEWORK = {**settings.REST_FRAMEWORK, "NUM_PROXIES": count}
-
-
 def test_ten_per_minute_then_throttled(api):
     assert [send(api).status_code for _ in range(11)] == [400] * 10 + [429]
 
@@ -659,19 +655,14 @@ def test_throttled_response_is_readable_cross_origin(api, limit_two):
     assert responses[-1]["access-control-allow-origin"] == origin
 
 
-def test_forwarded_header_is_ignored_without_a_trusted_proxy(api, limit_two):
-    statuses = [send(api, HTTP_X_FORWARDED_FOR=f"198.51.100.{n}").status_code for n in range(3)]
-    assert statuses == [400, 400, 429]
-
-
-def test_behind_one_proxy_the_last_forwarded_address_is_the_client(api, limit_two, settings):
-    trust_proxies(settings, 1)
-    # A client can prepend anything; the proxy's own entry is last.
-    spoofed = [
-        send(api, HTTP_X_FORWARDED_FOR=f"10.0.0.{n}, 198.51.100.7").status_code for n in range(3)
-    ]
-    assert spoofed == [400, 400, 429]
-    assert send(api, HTTP_X_FORWARDED_FOR="198.51.100.8").status_code == 400
+def test_forwarded_header_never_identifies_the_client(api, limit_two, settings):
+    for trusted in (False, True):
+        settings.TRUST_CF_CONNECTING_IP = trusted
+        ip = "203.0.113.20" if trusted else "203.0.113.21"
+        statuses = [
+            send(api, ip=ip, HTTP_X_FORWARDED_FOR=f"198.51.100.{n}").status_code for n in range(3)
+        ]
+        assert statuses == [400, 400, 429]
 
 
 def test_concurrent_requests_cannot_exceed_the_limit(settings):
