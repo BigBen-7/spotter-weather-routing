@@ -156,9 +156,9 @@ wildcard. It now includes `https://spotter-weather-routing-nine.vercel.app` and
 `http://localhost:3000`. Preview deployments and the other Vercel aliases have different
 origins, so their API calls are blocked unless each is added.
 
-Deploying: pushing to `main` does not start a deployment by itself in this setup, so create one
-with the Vercel CLI (`vercel deploy` from a linked project) or from the dashboard. A branch
-named `vercel-preview` exists at the first deployed commit and can be deleted.
+Deploying: the project is connected to the GitHub repository, so every push to `main` builds
+and deploys to production, and a push to another branch makes a preview. A branch named
+`vercel-preview` exists at the first deployed commit and can be deleted.
 
 ## Before publishing
 
