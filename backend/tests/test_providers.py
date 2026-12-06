@@ -258,16 +258,6 @@ def test_client_errors_are_not_retried():
     assert len(handler.seen) == 1
 
 
-@pytest.mark.parametrize(("header", "expected"), [("2", 2.0), ("900", 5.0), ("soon", 1.0)])
-def test_retry_after_is_honoured_within_a_cap(header, expected):
-    sleeps = []
-    handler = replies(httpx.Response(429, headers={"Retry-After": header}))
-    tomtom, _ = make(handler=handler, sleeps=sleeps)
-    with pytest.raises(ProviderRateLimited):
-        tomtom.geocode("x")
-    assert sleeps == [expected]
-
-
 def test_failures_are_logged_without_the_key(caplog):
     tomtom, _ = make(handler=replies(httpx.Response(500)))
     with caplog.at_level(logging.DEBUG, logger="spotter"), pytest.raises(ProviderError):

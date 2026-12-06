@@ -22,8 +22,26 @@ class ProviderTimeout(ProviderError):
 
 
 class ProviderRateLimited(ProviderError):
+    """The provider's limit, or Spotter's own pacing of calls to it (``local``).
+
+    This is not Spotter's per-client limit on route analyses, which is an HTTP 429 with the
+    code ``rate_limited``. ``retry_after_seconds`` is how long to wait, when known.
+    """
+
     code = "provider_rate_limited"
     status_code = 503
+
+    def __init__(
+        self,
+        provider: str,
+        message: str,
+        retry_after_seconds: float | None = None,
+        *,
+        local: bool = False,
+    ):
+        super().__init__(provider, message)
+        self.retry_after_seconds = retry_after_seconds
+        self.local = local
 
 
 class ProviderNotConfigured(ProviderError):

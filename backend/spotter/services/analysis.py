@@ -295,6 +295,11 @@ def analyse(
     horizon = horizon_end(now)
     retrieved_at = clock()
     forecasts = _fetch_forecasts(openmeteo, list(sample_ids), departure, plans, horizon)
+    # Forecasts reused from the cache keep their original retrieval time. Report the oldest, so
+    # the response never says weather is fresher than it is.
+    retrieval_times = [f.retrieved_at for f in forecasts.values() if f.retrieved_at]
+    if retrieval_times:
+        retrieved_at = min(retrieval_times)
     context = WeatherContext(departure, zone, data.cargo_weight_lb, forecasts, horizon)
 
     routes = []

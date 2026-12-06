@@ -27,6 +27,16 @@ class SlidingWindowLimiter:
         self._sleep = sleep
         self._events: deque[tuple[float, float]] = deque()
         self._lock = threading.Lock()
+        self._cooldown_until = float("-inf")
+
+    def start_cooldown(self, seconds: float) -> None:
+        """Stop callers using the provider for a while, after it said its limit was reached."""
+        with self._lock:
+            self._cooldown_until = max(self._cooldown_until, self._clock() + seconds)
+
+    def cooldown_remaining(self) -> float:
+        with self._lock:
+            return max(0.0, self._cooldown_until - self._clock())
 
     def _wait_needed(self, cost: float, now: float) -> float:
         longest = max(window for _, window in self.budgets)

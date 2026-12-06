@@ -13,7 +13,13 @@ from rest_framework.test import APIClient, APIRequestFactory
 
 from spotter.api import dependencies
 from spotter.api.throttling import RouteAnalysisThrottle
+from spotter.providers.cache import TtlCache
+from spotter.providers.http import get_with_retry
+from spotter.providers.openmeteo import OpenMeteoClient
 from spotter.providers.ratelimit import SlidingWindowLimiter
+from spotter.providers.tomtom import TomTomClient
+from spotter.services.analysis import AnalysisInput, analyse
+from spotter.services.route_report import iso_utc
 from tests.fakes import FakeProviders, geocode_json, lat_at_mile, mile_at_lat, route_json
 
 URL = "/api/v1/route-analyses"
@@ -27,7 +33,9 @@ def fake(monkeypatch):
     bucket = SlidingWindowLimiter([(1_000_000, 60)])
     monkeypatch.setattr(dependencies, "http_client", lambda: client)
     monkeypatch.setattr(dependencies, "weather_limiter", lambda: bucket)
-    monkeypatch.setattr("time.sleep", lambda s: None)
+    # The clients bound ``time.sleep`` as a default argument, so patching ``time`` is not enough.
+    for function in (get_with_retry, OpenMeteoClient.__init__, TomTomClient.__init__):
+        monkeypatch.setitem(function.__kwdefaults__, "sleep", lambda s: None)
     return providers
 
 
@@ -673,3 +681,180 @@ def test_concurrent_requests_cannot_exceed_the_limit(settings):
             pool.map(lambda _: RouteAnalysisThrottle().allow_request(request, None), range(64))
         )
     assert sum(allowed) == 5
+
+
+# --- Forecast cache and provider rate limits ---------------------------------------
+
+
+@pytest.fixture
+def cached(monkeypatch):
+    cache = TtlCache(600, 1000)
+    monkeypatch.setattr(dependencies, "forecast_cache", lambda: cache)
+    return cache
+
+
+def test_a_repeat_analysis_does_not_call_open_meteo_again(fake, api, cached):
+    first = analyse_ok(api)
+    weather, zones = len(fake.calls("weather")), len(fake.calls("timezone"))
+    assert weather >= 1 and zones == 1
+
+    second = analyse_ok(api)
+
+    assert (len(fake.calls("weather")), len(fake.calls("timezone"))) == (weather, zones)
+    assert second["routes"] == first["routes"]
+    assert second["heatmap"] == first["heatmap"]
+    assert second["recommendation"] == first["recommendation"]
+    assert second["forecast"]["retrieved_at_utc"] == first["forecast"]["retrieved_at_utc"]
+
+
+def test_a_different_departure_is_not_served_from_the_cache(fake, api, cached):
+    analyse_ok(api)
+    weather = len(fake.calls("weather"))
+    analyse_ok(api, departure_time=departure(days=3))
+    assert len(fake.calls("weather")) > weather
+    assert len(fake.calls("timezone")) == 1  # the origin's zone does not depend on the hours
+
+
+def test_cached_forecasts_keep_their_retrieval_time_in_the_response(fake):
+    now = datetime.now(UTC)
+    retrieved = [now]
+    meteo = OpenMeteoClient(
+        dependencies.http_client(),
+        dependencies.weather_limiter(),
+        cache=TtlCache(600, 1000),
+        wall_clock=lambda: retrieved[0],
+    )
+    data = AnalysisInput(
+        origin="origin town",
+        destination="destination town",
+        departure_local=datetime.fromisoformat(departure()),
+        cargo_weight_lb=20_000,
+        interval_miles=25,
+    )
+    first = analyse(data, dependencies.tomtom_client(), meteo, clock=lambda: now)
+    seen = len(fake.calls("weather"))
+    retrieved[0] = now + timedelta(minutes=8)
+    second = analyse(
+        data, dependencies.tomtom_client(), meteo, clock=lambda: now + timedelta(minutes=8)
+    )
+    assert len(fake.calls("weather")) == seen
+    assert first["forecast"]["retrieved_at_utc"] == iso_utc(now)
+    assert second["forecast"]["retrieved_at_utc"] == iso_utc(now)  # not eight minutes later
+
+
+def test_a_mix_of_cached_and_new_forecasts_reports_the_oldest_retrieval(fake):
+    now = datetime.now(UTC)
+    retrieved = [now]
+    meteo = OpenMeteoClient(
+        dependencies.http_client(),
+        dependencies.weather_limiter(),
+        cache=TtlCache(600, 1000),
+        wall_clock=lambda: retrieved[0],
+    )
+
+    def run(interval, later):
+        retrieved[0] = now + later
+        data = AnalysisInput(
+            origin="origin town",
+            destination="destination town",
+            departure_local=datetime.fromisoformat(departure()),
+            cargo_weight_lb=20_000,
+            interval_miles=interval,
+        )
+        return analyse(data, dependencies.tomtom_client(), meteo, clock=lambda: now + later)
+
+    run(50, timedelta(0))
+    seen = len(fake.calls("weather"))
+    mixed = run(25, timedelta(minutes=8))  # the 50-mile points are reused, the rest are new
+    assert len(fake.calls("weather")) > seen
+    assert mixed["forecast"]["retrieved_at_utc"] == iso_utc(now)
+
+
+def test_a_provider_limit_is_reported_with_its_retry_after(fake, api):
+    fake.overrides["timezone"] = lambda request: httpx.Response(429, headers={"Retry-After": "30"})
+    response = post(api)
+    assert response.status_code == 503
+    error = response.json()["error"]
+    assert error["code"] == "provider_rate_limited"
+    assert error["details"] == {"provider": "Open-Meteo", "retry_after_seconds": 30}
+    assert response["Retry-After"] == "30"
+    assert len(fake.calls("timezone")) == 1  # 30 s is longer than a retry may wait
+
+
+def test_open_meteo_is_left_alone_while_it_has_asked_for_a_pause(fake, api):
+    fake.overrides["timezone"] = lambda request: httpx.Response(429, headers={"Retry-After": "30"})
+    post(api)
+    again = post(api)
+    assert again.status_code == 503
+    error = again.json()["error"]
+    assert error["code"] == "provider_rate_limited"
+    assert 1 <= error["details"]["retry_after_seconds"] <= 30
+    assert len(fake.calls("timezone")) == 1
+
+
+def test_a_provider_limit_without_retry_after_gets_a_bounded_hint(fake, api):
+    fake.overrides["timezone"] = lambda request: httpx.Response(429)
+    response = post(api)
+    assert response.status_code == 503
+    assert len(fake.calls("timezone")) == 2  # one retry after a short pause
+    assert response.json()["error"]["details"]["retry_after_seconds"] == 60
+    assert response["Retry-After"] == "60"
+
+
+def test_spotters_own_weather_budget_is_not_reported_as_the_providers(fake, api, monkeypatch):
+    monkeypatch.setattr(dependencies, "weather_limiter", lambda: SlidingWindowLimiter([(0.5, 60)]))
+    response = post(api)
+    assert response.status_code == 503
+    error = response.json()["error"]
+    assert error["code"] == "provider_rate_limited"
+    assert error["message"] == "Weather request budget is exhausted."
+    assert error["details"] == {"provider": "Open-Meteo"}
+    assert "Retry-After" not in response
+    assert not fake.calls("timezone")  # Open-Meteo was never called
+
+
+def test_a_provider_limit_and_spotters_own_limit_are_different_errors(fake, api, settings):
+    settings.ROUTE_ANALYSIS_RATE_LIMIT = "1/min"
+    fake.overrides["timezone"] = lambda request: httpx.Response(429, headers={"Retry-After": "30"})
+    provider = post(api)
+    spotter = post(api)
+    assert (provider.status_code, provider.json()["error"]["code"]) == (
+        503,
+        "provider_rate_limited",
+    )
+    assert provider.json()["error"]["details"]["provider"] == "Open-Meteo"
+    assert (spotter.status_code, spotter.json()["error"]["code"]) == (429, "rate_limited")
+    assert "provider" not in spotter.json()["error"]["details"]
+
+
+def test_a_provider_limit_on_forecasts_leaves_weather_unknown_not_invented(fake, api):
+    fake.overrides["weather"] = lambda request: httpx.Response(429, headers={"Retry-After": "30"})
+    data = analyse_ok(api)
+    assert "rate_limited" in {w["code"] for w in data["warnings"]}
+    checkpoint = data["routes"][0]["checkpoints"][0]
+    assert checkpoint["risk"]["level"] == "unknown"
+    assert checkpoint["unavailable_reason"] == "rate_limited"
+    assert data["recommendation"]["route_id"] is None
+
+
+def test_the_forecast_cache_is_shared_and_follows_the_settings(settings):
+    dependencies.forecast_cache.cache_clear()
+    assert dependencies.forecast_cache() is None  # off in the test settings
+    assert dependencies.openmeteo_client()._cache is None
+
+    settings.OPEN_METEO_CACHE_TTL_SECONDS = 300
+    settings.OPEN_METEO_CACHE_MAX_ENTRIES = 50
+    dependencies.forecast_cache.cache_clear()
+    cache = dependencies.forecast_cache()
+    assert (cache.ttl_seconds, cache.max_entries) == (300, 50)
+    # Every request builds its own client, but they share the one cache.
+    assert dependencies.openmeteo_client()._cache is dependencies.openmeteo_client()._cache is cache
+    assert (
+        dependencies.openmeteo_client()._max_retry_wait_s
+        == settings.OPEN_METEO_MAX_RETRY_WAIT_SECONDS
+    )
+
+    settings.OPEN_METEO_CACHE_MAX_ENTRIES = 0
+    dependencies.forecast_cache.cache_clear()
+    assert dependencies.forecast_cache() is None
+    dependencies.forecast_cache.cache_clear()

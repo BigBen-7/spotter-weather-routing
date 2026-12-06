@@ -14,5 +14,7 @@ ALLOWED_HOSTS = ["testserver"]
 CORS_ALLOWED_ORIGINS = ["http://localhost:3000"]
 # Pinned so a developer's own environment cannot change what the tests assert.
 ROUTE_ANALYSIS_RATE_LIMIT = "10/min"
+# Off, so one test's forecasts are never reused by another. Cache tests turn it on explicitly.
+OPEN_METEO_CACHE_TTL_SECONDS = 0
 TRUST_CF_CONNECTING_IP = False
 REST_FRAMEWORK = {**REST_FRAMEWORK, "NUM_PROXIES": 0}  # noqa: F405

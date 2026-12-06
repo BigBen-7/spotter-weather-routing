@@ -48,8 +48,22 @@
   Whether a multi-location request counts as one call per location is not documented; Spotter
   assumes it does. A long comparison at 10-mile spacing can use over 800 calls, so only about
   a dozen such analyses fit in a day.
-- Pacing state is in memory: one process only, reset on restart.
-- No weather or route cache: repeating a request repeats the provider calls.
+- Pacing state (and the pause after a provider 429) is in memory: one process only, reset on restart.
+- **Forecast cache.** Successfully retrieved Open-Meteo forecasts (and origin time zones) are
+  kept in process memory for 10 minutes, at most 400 forecasts, and shared by all requests. A
+  forecast is reused only for the same location (4 decimals) and the same hour range, so a
+  different departure time, or a route that ends an hour later, fetches again. Failures are
+  never kept. The cache is lost on restart or when the free instance sleeps, and it is per
+  process (the service runs one). A forecast can therefore be up to 10 minutes old when
+  shown; `forecast.retrieved_at_utc` says when it was retrieved. Measured with
+  synthetic data: about 33 KB per forecast for a 72-hour window and 196 KB for a 15-day one, so
+  a full cache is about 13 MB or at worst about 80 MB. No route (TomTom) cache.
+- **Open-Meteo 429.** Open-Meteo's documentation does not describe its rate-limit response or
+  a `Retry-After` header; Spotter uses one if it is sent. After a 429 Spotter stops calling
+  Open-Meteo for the time given (60 s if none), so repeat requests fail fast instead of adding
+  to the throttling. Cached forecasts are still served during that pause. Open-Meteo says
+  limits apply per IP and that hosts such as Render may be limited sooner than the published
+  numbers.
 - **The API has no authentication.** Route analyses are limited per IP (10 per minute by
   default), which slows a single client but does not cap daily or total use: one address can
   still exhaust the Open-Meteo allowance, and many addresses are not limited together. CORS

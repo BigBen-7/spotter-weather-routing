@@ -13,9 +13,9 @@ cd backend
 
 ## Results (2026-12-06, Python 3.13.3, macOS)
 
-- **403 passed, 0 failed, 0 skipped.** Warnings are treated as errors.
+- **493 passed, 0 failed, 0 skipped.** Warnings are treated as errors.
 - Coverage (statements and branches): **98%**. `domain/`, `providers/openmeteo.py`,
-  `providers/ratelimit.py`, `services/analysis.py`, `api/client_ip.py` and `api/throttling.py`
+  `providers/http.py`, `providers/ratelimit.py`, `services/analysis.py`, `api/client_ip.py` and `api/throttling.py`
   are at 100%.
   Some of `config/settings.py` runs only in subprocess tests, which coverage does not measure,
   and `config/wsgi.py` is only exercised by running the server.
@@ -30,10 +30,12 @@ cd backend
 | `test_checkpoints_and_eta.py` | 44 | Intervals, ends, short routes, stretches, multi-section ETA, bad timing |
 | `test_forecast_and_time.py` | 37 | Units, timestamp alignment, heatmap hours, DST, geographic scope |
 | `test_metrics_and_ranking.py` | 18 | Risk miles, buckets, average, each ranking criterion, ties |
-| `test_providers.py` | 76 | Requests, parsing, failures, retry, rate limiting, partial data |
-| `test_api.py` | 98 | End-to-end workflow, eligibility, validation, errors, CORS, rate limit, no database |
+| `test_providers.py` | 73 | Requests, parsing, failures, retry, rate limiting, partial data |
+| `test_retry_after.py` | 34 | `Retry-After` as seconds and as a date, bounded fallback, no retry for a long wait, no URL or key in logs |
+| `test_forecast_cache.py` | 40 | Forecast cache: hits, misses, key differences, expiry, retrieval time, failures not stored, provider cooldown, capacity, concurrent requests |
+| `test_api.py` | 109 | End-to-end workflow, eligibility, validation, errors, CORS, rate limit, no database; cache reuse and provider limits through the API |
 | `test_client_ip.py` | 27 | Client address choice, forged headers, throttle keys, what is logged |
-| `test_settings.py` | 10 | Production settings and rate-limit configuration in a fresh interpreter |
+| `test_settings.py` | 18 | Production settings and rate-limit configuration in a fresh interpreter |
 
 ## Other checks run
 

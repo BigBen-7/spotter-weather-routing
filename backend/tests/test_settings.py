@@ -73,9 +73,34 @@ def test_local_debug_needs_no_secret():
         ("ROUTE_ANALYSIS_RATE_LIMIT", "ten per minute"),
         ("ROUTE_ANALYSIS_RATE_LIMIT", "0/min"),
         ("TRUSTED_PROXY_COUNT", "-1"),
+        ("OPEN_METEO_CACHE_TTL_SECONDS", "-1"),
+        ("OPEN_METEO_CACHE_TTL_SECONDS", "86400"),
+        ("OPEN_METEO_CACHE_MAX_ENTRIES", "-5"),
+        ("OPEN_METEO_CACHE_MAX_ENTRIES", "1000000"),
+        ("OPEN_METEO_MAX_RETRY_WAIT_SECONDS", "-1"),
+        ("OPEN_METEO_MAX_RETRY_WAIT_SECONDS", "600"),
     ],
 )
 def test_bad_rate_limit_settings_stop_startup(name, value):
     result = run("import config.settings", DJANGO_SECRET_KEY="x", **{name: value})
     assert result.returncode != 0
     assert name in result.stderr
+
+
+def test_open_meteo_cache_and_retry_defaults():
+    result = run(
+        "import config.settings as s; "
+        "print(s.OPEN_METEO_CACHE_TTL_SECONDS, s.OPEN_METEO_CACHE_MAX_ENTRIES, "
+        "s.OPEN_METEO_MAX_RETRY_WAIT_SECONDS)",
+        DJANGO_SECRET_KEY="x",
+    )
+    assert result.stdout.strip() == "600.0 400 10.0"
+
+
+def test_the_cache_can_be_switched_off():
+    result = run(
+        "import config.settings as s; print(s.OPEN_METEO_CACHE_TTL_SECONDS)",
+        DJANGO_SECRET_KEY="x",
+        OPEN_METEO_CACHE_TTL_SECONDS="0",
+    )
+    assert result.stdout.strip() == "0.0"

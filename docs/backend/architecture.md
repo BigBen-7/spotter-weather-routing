@@ -45,6 +45,11 @@ HTTP request
 Weather is requested once per location. The heatmap adds no requests, and one response holds
 every slider hour, so moving the slider needs no network traffic.
 
+Retrieved forecasts and origin time zones are kept briefly in process memory
+(`providers/cache.py`), so a repeated analysis does not call Open-Meteo again. Requests for
+the same location and hours that arrive together share one provider call. See
+[decision 0003](../engineering/decisions/0003-open-meteo-rate-limits.md).
+
 ## Methods
 
 **Checkpoint ETAs.** TomTom's `progress` data gives cumulative distance and travel time at

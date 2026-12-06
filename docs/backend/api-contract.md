@@ -68,6 +68,10 @@ A 200 does **not** mean a route is recommended. Check `recommendation.route_id`.
 }
 ```
 
+`forecast.retrieved_at_utc` is when the weather was retrieved from Open-Meteo. Forecasts are
+reused for up to ten minutes (see [limitations](limitations.md)), so it can be earlier than the
+request. When forecasts retrieved at different times are combined it is the oldest of them.
+
 The values above are illustrative. Show `disclosures` and `attribution` in the UI, and follow
 the [attribution checklist](../research/attribution-and-terms.md#frontend-checklist).
 
@@ -233,8 +237,16 @@ Every error has this shape:
 | 429 | `rate_limited` (this API's per-IP limit) | `retry_after_seconds` |
 | 500 | `internal_error` | |
 | 502 | `provider_error`, `provider_bad_response` | `provider` |
-| 503 | `provider_rate_limited`, `provider_not_configured` | `provider` |
+| 503 | `provider_rate_limited` | `provider`, and `retry_after_seconds` (with a `Retry-After` header) when a wait is known |
+| 503 | `provider_not_configured` | `provider` |
 | 504 | `provider_timeout` | `provider` |
+
+`provider_rate_limited` (HTTP 503) is a data provider's limit, or Spotter pausing its own calls to
+that provider. It is not the 429 `rate_limited` above, which is this API's per-client limit, and
+its `details.provider` names the provider. `retry_after_seconds` is how long to wait: Open-Meteo's
+`Retry-After` when it sends one (at most 900), otherwise 60 while Spotter pauses calls to it.
+It is absent when Spotter's own call budget is used up. Retrying sooner is pointless and uses
+quota. The field and header are additions; no existing field changed.
 
 Geocoding, routing and time-zone failures return an error. A **forecast** failure after
 routing returns 200: routes stay visible, affected checkpoints are `unknown`, those routes

@@ -52,6 +52,9 @@ Change `departure_time` to a time within the next two weeks; forecasts reach abo
 | `TOMTOM_BASE_URL` | No | `https://api.tomtom.com` | |
 | `OPEN_METEO_CALLS_PER_MINUTE` / `_HOUR` / `_DAY` | No | `550` / `4800` / `9500` | Pacing budgets. One location counts as one call. |
 | `OPEN_METEO_MAX_WAIT_SECONDS` | No | `90` | Longest a weather batch waits for budget. |
+| `OPEN_METEO_CACHE_TTL_SECONDS` | No | `600` | How long a retrieved forecast is reused. `0` turns the cache off. Maximum 3600. |
+| `OPEN_METEO_CACHE_MAX_ENTRIES` | No | `400` | Forecasts kept (one per location and hour range). `0` turns the cache off. Maximum 5000. |
+| `OPEN_METEO_MAX_RETRY_WAIT_SECONDS` | No | `10` | Longest pause before retrying an Open-Meteo call. A longer `Retry-After` means no retry in that request. |
 | `ROUTE_ANALYSIS_RATE_LIMIT` | No | `10/min` | Analysis requests per client IP (`/s`, `/min`, `/hour`, `/day`). |
 | `TRUST_CF_CONNECTING_IP` | No | on Render only | Identify clients by `CF-Connecting-IP` for the rate limit. Enable only behind a proxy that overwrites it. See [checking](#verify-the-rate-limit). |
 | `TRUSTED_PROXY_COUNT` | No | `0` | DRF's proxy setting. The rate limit does not use it. Leave unset. |

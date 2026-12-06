@@ -7,6 +7,7 @@ import functools
 import httpx
 from django.conf import settings
 
+from ..providers.cache import TtlCache
 from ..providers.openmeteo import OpenMeteoClient
 from ..providers.ratelimit import SlidingWindowLimiter
 from ..providers.tomtom import TomTomClient
@@ -38,6 +39,14 @@ def tomtom_client() -> TomTomClient:
     )
 
 
+@functools.cache
+def forecast_cache() -> TtlCache | None:
+    """Shared by every request in the process. None when switched off."""
+    if settings.OPEN_METEO_CACHE_TTL_SECONDS <= 0 or settings.OPEN_METEO_CACHE_MAX_ENTRIES <= 0:
+        return None
+    return TtlCache(settings.OPEN_METEO_CACHE_TTL_SECONDS, settings.OPEN_METEO_CACHE_MAX_ENTRIES)
+
+
 def openmeteo_client() -> OpenMeteoClient:
     return OpenMeteoClient(
         http_client(),
@@ -45,4 +54,6 @@ def openmeteo_client() -> OpenMeteoClient:
         base_url=settings.OPEN_METEO_BASE_URL,
         api_key=settings.OPEN_METEO_API_KEY,
         max_wait_s=settings.OPEN_METEO_MAX_WAIT_SECONDS,
+        max_retry_wait_s=settings.OPEN_METEO_MAX_RETRY_WAIT_SECONDS,
+        cache=forecast_cache(),
     )

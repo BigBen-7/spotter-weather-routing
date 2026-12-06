@@ -109,6 +109,20 @@ OPEN_METEO_CALLS_PER_MINUTE = int(os.environ.get("OPEN_METEO_CALLS_PER_MINUTE", 
 OPEN_METEO_CALLS_PER_HOUR = int(os.environ.get("OPEN_METEO_CALLS_PER_HOUR", "4800"))
 OPEN_METEO_CALLS_PER_DAY = int(os.environ.get("OPEN_METEO_CALLS_PER_DAY", "9500"))
 OPEN_METEO_MAX_WAIT_SECONDS = float(os.environ.get("OPEN_METEO_MAX_WAIT_SECONDS", "90"))
+# The longest pause before retrying a failed Open-Meteo call. If it asks for a longer wait
+# (Retry-After), the call is not retried within the request.
+OPEN_METEO_MAX_RETRY_WAIT_SECONDS = float(os.environ.get("OPEN_METEO_MAX_RETRY_WAIT_SECONDS", "10"))
+# Successfully retrieved forecasts are reused for this long, in memory, per process. A forecast
+# is kept per location and hour range. 0 turns the cache off.
+OPEN_METEO_CACHE_TTL_SECONDS = float(os.environ.get("OPEN_METEO_CACHE_TTL_SECONDS", "600"))
+OPEN_METEO_CACHE_MAX_ENTRIES = int(os.environ.get("OPEN_METEO_CACHE_MAX_ENTRIES", "400"))
+for _name, _value, _high in (
+    ("OPEN_METEO_MAX_RETRY_WAIT_SECONDS", OPEN_METEO_MAX_RETRY_WAIT_SECONDS, 60),
+    ("OPEN_METEO_CACHE_TTL_SECONDS", OPEN_METEO_CACHE_TTL_SECONDS, 3600),
+    ("OPEN_METEO_CACHE_MAX_ENTRIES", OPEN_METEO_CACHE_MAX_ENTRIES, 5000),
+):
+    if not 0 <= _value <= _high:
+        raise ImproperlyConfigured(f"{_name} must be between 0 and {_high}.")
 
 PROVIDER_TIMEOUT_SECONDS = float(os.environ.get("PROVIDER_TIMEOUT_SECONDS", "20"))
 

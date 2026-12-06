@@ -22,9 +22,14 @@ def _body(code: str, message: str, details: dict | None = None) -> dict:
 
 def api_exception_handler(exc, context):
     if isinstance(exc, ProviderError):
-        return Response(
-            _body(exc.code, exc.message, {"provider": exc.provider}), status=exc.status_code
-        )
+        details: dict = {"provider": exc.provider}
+        seconds = getattr(exc, "retry_after_seconds", None)
+        if seconds is not None:
+            details["retry_after_seconds"] = max(1, math.ceil(seconds))
+        response = Response(_body(exc.code, exc.message, details), status=exc.status_code)
+        if "retry_after_seconds" in details:
+            response["Retry-After"] = str(details["retry_after_seconds"])
+        return response
     if isinstance(exc, AnalysisError):
         return Response(_body(exc.code, exc.message, exc.details), status=exc.status_code)
 
