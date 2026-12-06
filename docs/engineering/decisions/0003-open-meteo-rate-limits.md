@@ -98,3 +98,24 @@ Not established:
   returns the same route times. It is not a general fix for a shared IP being limited.
 - The frontend is unchanged. It already reads `retry_after_seconds` only for HTTP 429, so the
   new field on a 503 is ignored there.
+
+## Diagnostic logging (added 2026-12-06)
+
+After a production analysis returned `retry_after_seconds: 900` twice, it could not be told
+whether 900 was Open-Meteo's value or the cap, nor which limit was hit. Each Open-Meteo HTTP 429
+(not TomTom's) now logs one line per attempt, and nothing else changes: the cap, the pause, the
+retry, the cache and the API are as before.
+
+```
+Open-Meteo rate limit diagnostic: status=429 attempt=1 locations=65 retry_after_raw="900" retry_after_parsed_s=900.0 retry_after_effective_s=900.0 reason="Daily API request limit exceeded. Please try again tomorrow."
+```
+
+- `retry_after_raw`: the header as sent, quoted, printable ASCII only, at most 64 characters, or
+  `none`. `retry_after_parsed_s`: what it asks for before any cap (`none` if missing or
+  unreadable). `retry_after_effective_s`: after the 900 s cap. Parsed above effective means the
+  cap applied.
+- `reason`: the JSON body's `reason` string only, quoted, at most 200 characters, or `none` if
+  the body is not JSON or has no string `reason`. Other body content is never read into the log.
+- `locations`: 1 for the time-zone lookup, otherwise the batch size.
+- Addresses, `key=`/`apikey=`/`token=` values and coordinate-like numbers in free text are
+  replaced. The request URL, key and coordinates are never logged.

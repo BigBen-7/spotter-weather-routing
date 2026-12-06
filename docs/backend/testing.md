@@ -13,7 +13,7 @@ cd backend
 
 ## Results (2026-12-06, Python 3.13.3, macOS)
 
-- **493 passed, 0 failed, 0 skipped.** Warnings are treated as errors.
+- **548 passed, 0 failed, 0 skipped.** Warnings are treated as errors.
 - Coverage (statements and branches): **98%**. `domain/`, `providers/openmeteo.py`,
   `providers/http.py`, `providers/ratelimit.py`, `services/analysis.py`, `api/client_ip.py` and `api/throttling.py`
   are at 100%.
@@ -32,6 +32,7 @@ cd backend
 | `test_metrics_and_ranking.py` | 18 | Risk miles, buckets, average, each ranking criterion, ties |
 | `test_providers.py` | 73 | Requests, parsing, failures, retry, rate limiting, partial data |
 | `test_retry_after.py` | 34 | `Retry-After` as seconds and as a date, bounded fallback, no retry for a long wait, no URL or key in logs |
+| `test_rate_limit_diagnostics.py` | 55 | The sanitized Open-Meteo 429 log line: raw, parsed and capped `Retry-After`, the body's `reason`, truncation, redaction, location counts, TomTom unchanged |
 | `test_forecast_cache.py` | 40 | Forecast cache: hits, misses, key differences, expiry, retrieval time, failures not stored, provider cooldown, capacity, concurrent requests |
 | `test_api.py` | 109 | End-to-end workflow, eligibility, validation, errors, CORS, rate limit, no database; cache reuse and provider limits through the API |
 | `test_client_ip.py` | 27 | Client address choice, forged headers, throttle keys, what is logged |

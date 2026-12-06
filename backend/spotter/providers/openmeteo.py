@@ -112,7 +112,7 @@ class OpenMeteoClient:
         self._cache = cache
         self._wall_clock = wall_clock
 
-    def _get(self, params: list[tuple[str, str]], cost: float) -> object:
+    def _get(self, params: list[tuple[str, str]], cost: float, locations: int) -> object:
         if self._key:
             params = [*params, ("apikey", self._key)]
 
@@ -143,6 +143,7 @@ class OpenMeteoClient:
                 sleep=self._sleep,
                 before_attempt=reserve,
                 max_retry_wait_s=self._max_retry_wait_s,
+                diagnose_locations=locations,
             )
         except ProviderRateLimited as exc:
             if exc.local:
@@ -192,6 +193,7 @@ class OpenMeteoClient:
                 ("forecast_days", "1"),
             ],
             cost=1,
+            locations=1,
         )
         try:
             zone = body["timezone"]
@@ -215,7 +217,7 @@ class OpenMeteoClient:
             ("end_hour", _hour_param(end)),
         ]
         try:
-            body = self._get(params, cost)
+            body = self._get(params, cost, len(batch))
             retrieved_at = self._wall_clock()
         except ProviderRateLimited:
             return [LocationForecast(None, RATE_LIMITED)] * len(batch)
