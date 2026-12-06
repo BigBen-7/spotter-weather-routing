@@ -13,7 +13,9 @@ export function AppHeader({ status, onRecheck }: { status: ServiceStatus; onRech
     <header className="app-header">
       <div className="flex min-w-0 items-baseline gap-3">
         <h1 className="wordmark">Spotter</h1>
-        <p className="hidden truncate text-sm opacity-80 sm:block">Weather-aware truck routing</p>
+        <p className="hidden truncate text-sm text-on-asphalt-soft sm:block">
+          Weather-aware truck routing
+        </p>
       </div>
       <div className="flex items-center gap-2 text-xs">
         <span className={`status-dot status-${status}`} aria-hidden="true" />

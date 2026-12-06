@@ -27,13 +27,13 @@ export function Disclosures({ data }: { data: AnalysisResponse }) {
   return (
     <footer className="mt-4 space-y-2 border-t-2 border-ink pt-3">
       <h2 className="section-heading">Important limitations</h2>
-      <ul className="list-disc space-y-1 pl-4 text-xs">
+      <ul className="list-disc space-y-1 pl-4 text-sm">
         {data.disclosures.map((text) => (
           <li key={text}>{text}</li>
         ))}
       </ul>
       <h2 className="section-heading">Data sources</h2>
-      <ul className="space-y-0.5 text-xs">
+      <ul className="space-y-0.5 text-sm">
         {data.attribution.map((item) => (
           <li key={item.name}>
             <SafeLink item={item} />

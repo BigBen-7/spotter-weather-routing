@@ -3,7 +3,7 @@ import {
   resolveClick,
   type ControlledMap,
 } from "@/components/map/mapController";
-import { BAND_COLOR, LAYERS, SOURCES } from "@/components/map/mapLayers";
+import { BAND_COLOR, BAND_LAYER_IDS, LAYERS, SOURCES } from "@/components/map/mapLayers";
 import { riskStyle } from "@/lib/risk";
 import { fixture } from "./helpers";
 
@@ -67,6 +67,16 @@ describe("install", () => {
     expect(fake.layers.map((l) => l.id)).toContain(LAYERS.checkpointCodes);
   });
 
+  it("draws the band, its Unknown stripes, edge and gap under the labels, below the route marks", () => {
+    const { fake } = ready();
+    const ids = fake.layers.map((l) => l.id);
+    for (const id of BAND_LAYER_IDS) {
+      expect(fake.layers.find((l) => l.id === id)!.before).toBe("place-names");
+      expect(ids.indexOf(id)).toBeLessThan(ids.indexOf(LAYERS.selectedCasing));
+    }
+    expect(ids.indexOf(LAYERS.bandGap)).toBeGreaterThan(ids.indexOf(LAYERS.band));
+  });
+
   it("skips marker letters when the style has no fonts", () => {
     const { fake } = ready({ glyphs: false });
     expect(fake.layers.map((l) => l.id)).not.toContain(LAYERS.checkpointCodes);
@@ -120,7 +130,9 @@ describe("analysis, selection and hour", () => {
     controller.setAnalysis(data);
     controller.setSelectedRoute("route-2");
 
-    expect(fake.filters.get(LAYERS.band)).toEqual(["==", ["get", "route_id"], "route-2"]);
+    for (const id of BAND_LAYER_IDS) {
+      expect(fake.filters.get(id)).toEqual(["==", ["get", "route_id"], "route-2"]);
+    }
     expect(fake.filters.get(LAYERS.selectedCasing)).toEqual(["==", ["get", "route_id"], "route-2"]);
     expect(fake.filters.get(LAYERS.alt)).toEqual(["!=", ["get", "route_id"], "route-2"]);
     expect(fake.dataOf(SOURCES.checkpoints).features).toHaveLength(

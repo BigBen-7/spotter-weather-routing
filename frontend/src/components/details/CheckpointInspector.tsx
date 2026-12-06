@@ -101,7 +101,7 @@ export function CheckpointInspector({ route, checkpoint, heatmap, hour, onClose,
           />
         </tbody>
       </table>
-      <ul className="mt-1.5 space-y-0.5 text-xs text-ink-soft">
+      <ul className="mt-1.5 space-y-0.5 text-sm text-ink-soft">
         {wind.cargo_rule_applied && (
           <li className="font-semibold text-ink">
             Cargo weight rule raised wind from {riskStyle(wind.base_level).label} to{" "}

@@ -287,6 +287,35 @@ describe("route results", () => {
     );
   });
 
+  it("explains the risk marks and ranking order before the first comparison, then makes way", async () => {
+    const user = userEvent.setup();
+    api(ok(fixture("three")));
+    render(<Workspace />);
+
+    const guide = screen.getByRole("region", { name: "How Spotter compares routes" });
+    for (const level of ["Low", "Moderate", "High", "Severe", "No Travel", "Unknown"]) {
+      expect(within(guide).getByText(level)).toBeInTheDocument();
+    }
+    expect(
+      within(guide)
+        .getAllByRole("listitem")
+        .slice(-4)
+        .map((item) => item.textContent),
+    ).toEqual([
+      "Fewest Severe miles",
+      "Fewest High miles",
+      "Lowest average risk (0–3)",
+      "Shortest drive time",
+    ]);
+    // A key, not a preview: no routes or measurements.
+    expect(guide).not.toHaveTextContent(/Route \d|\d+ mi\b|mph/);
+
+    await fillTrip(user);
+    await user.click(submitButton());
+    await screen.findByTestId("recommendation");
+    expect(screen.queryByRole("region", { name: "How Spotter compares routes" })).toBeNull();
+  });
+
   it("collapses the form to the resolved trip, and keeps the inputs for editing", async () => {
     const { user } = await analyse();
     const summary = screen.getByRole("region", { name: "Trip summary" });
@@ -421,6 +450,28 @@ describe("forecast slider", () => {
       expect.stringContaining(time),
     );
     expect(stub()).toHaveAttribute("data-hour", String(hour));
+  });
+
+  it("summarises the selected route and hour from the response, without touching the verdict", async () => {
+    const data = fixture("three");
+    const { posts } = await analyse(data);
+    const verdict = screen.getByTestId("recommendation").textContent;
+    const summary = screen.getByTestId("hour-summary");
+    expect(summary).toHaveTextContent(/^Route 3 at \+0 h: 6 Low, 3 Moderate of 9 stretches/);
+    expect(screen.getByRole("slider")).toHaveAttribute("aria-describedby", "hour-summary");
+
+    moveSlider(24);
+    expect(summary).toHaveTextContent(/^Route 3 at \+24 h: 6 Low, 3 Severe of 9 stretches/);
+    expect(screen.getByTestId("hour-changes")).toHaveTextContent(
+      "Risk categories change on 9 of 9 stretches between +0 h and +48 h, first at +24 h.",
+    );
+    moveSlider(48);
+    expect(summary).toHaveTextContent("all 9 stretches Unknown");
+
+    await userEvent.click(screen.getByRole("button", { name: /Route 1/ }));
+    expect(screen.getByTestId("hour-summary")).toHaveTextContent(/^Route 1 at \+48 h/);
+    expect(posts).toHaveLength(1);
+    expect(screen.getByTestId("recommendation").textContent).toBe(verdict);
   });
 
   it("changes no results and sends no request", async () => {

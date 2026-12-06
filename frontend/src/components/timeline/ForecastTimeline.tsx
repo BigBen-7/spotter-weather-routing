@@ -1,12 +1,22 @@
 "use client";
 
+import { useMemo, type CSSProperties } from "react";
 import { OpenMeteoCredit } from "@/components/ui/OpenMeteoCredit";
 import { RiskSwatch } from "@/components/ui/RiskBadge";
 import type { AnalysisResponse } from "@/lib/api/types";
 import { formatDateTime, NOT_AVAILABLE, routeName } from "@/lib/format";
+import {
+  buildRouteForecast,
+  describeChanges,
+  describeHour,
+  summarizeHour,
+} from "@/lib/heatmapSummary";
 import { RISK_ORDER, riskStyle } from "@/lib/risk";
 
 export const MAX_HOUR = 48;
+
+/** Labelled hours. Each label sits where the thumb is at that hour. */
+const TICKS = [0, 12, 24, 36, 48];
 
 export function ForecastTimeline({
   data,
@@ -23,6 +33,11 @@ export function ForecastTimeline({
   const local = slot ? formatDateTime(slot.time_local) : NOT_AVAILABLE;
   const beyondForecast =
     slot !== undefined && Date.parse(slot.time_utc) > Date.parse(data.forecast.horizon_end_utc);
+  const forecast = useMemo(
+    () => (routeId ? buildRouteForecast(data, routeId) : null),
+    [data, routeId],
+  );
+  const summary = forecast ? summarizeHour(forecast, hour) : null;
   const set = (value: number) => onChange(Math.min(MAX_HOUR, Math.max(0, value)));
 
   return (
@@ -47,7 +62,7 @@ export function ForecastTimeline({
         >
           ‹
         </button>
-        <div className="flex-1">
+        <div className="mx-3 flex-1">
           <input
             type="range"
             className="slider"
@@ -57,14 +72,15 @@ export function ForecastTimeline({
             value={hour}
             aria-label="Forecast hour after departure"
             aria-valuetext={`${hour} hours after departure, ${local}`}
+            aria-describedby={summary ? "hour-summary" : undefined}
             onChange={(event) => set(Number(event.target.value))}
           />
           <div className="slider-ticks data" aria-hidden="true">
-            <span>Departure</span>
-            <span>+12 h</span>
-            <span>+24 h</span>
-            <span>+36 h</span>
-            <span>+48 h</span>
+            {TICKS.map((tick) => (
+              <span key={tick} style={{ "--at": tick / MAX_HOUR } as CSSProperties}>
+                +{tick} h
+              </span>
+            ))}
           </div>
         </div>
         <button
@@ -78,8 +94,24 @@ export function ForecastTimeline({
         </button>
       </div>
 
+      {summary && (
+        <p id="hour-summary" className="hour-summary" data-testid="hour-summary">
+          <span className="font-semibold">{describeHour(summary)}</span>{" "}
+          {summary.stretches > 0 && (
+            <span className="text-ink-soft" data-testid="hour-changes">
+              {describeChanges(summary)}
+            </span>
+          )}{" "}
+          {summary.counts.unknown > 0 && !beyondForecast && (
+            <span className="text-ink-soft">
+              Unknown: no usable forecast value for those stretches at this hour.
+            </span>
+          )}
+        </p>
+      )}
+
       {beyondForecast && (
-        <p role="status" className="mt-1 text-xs font-semibold">
+        <p role="status" className="mt-1 text-sm font-semibold">
           This hour is beyond the available forecast, so it is shown as Unknown.
         </p>
       )}
@@ -93,7 +125,7 @@ export function ForecastTimeline({
         ))}
       </ul>
 
-      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+      <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
         <span className="flex items-center gap-1.5">
           <span className="key-band" aria-hidden="true" />
           Wide band: forecast at the hour above
@@ -103,7 +135,7 @@ export function ForecastTimeline({
           Line and dots: risk at estimated arrival
         </span>
       </div>
-      <p className="mt-1 text-xs text-ink-soft">
+      <p className="mt-0.5 text-sm leading-snug text-ink-soft">
         Moving the slider never changes the recommendation. Forecast retrieved{" "}
         {formatDateTime(data.forecast.retrieved_at_utc)}.
       </p>

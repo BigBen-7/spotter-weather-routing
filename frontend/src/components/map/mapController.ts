@@ -16,6 +16,7 @@ import {
   type HeatmapCell,
 } from "./mapData";
 import {
+  BAND_LAYER_IDS,
   bandLayers,
   checkpointFilter,
   checkpointLayers,
@@ -96,7 +97,7 @@ export function createMapController(map: ControlledMap) {
   }
 
   function paintSelection() {
-    for (const id of [LAYERS.band, LAYERS.bandUnknown, LAYERS.selectedCasing]) {
+    for (const id of [...BAND_LAYER_IDS, LAYERS.selectedCasing]) {
       map.setFilter(id, routeFilter(routeId));
     }
     for (const id of [LAYERS.altCasing, LAYERS.alt]) {

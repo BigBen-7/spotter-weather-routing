@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useAnalysis } from "@/hooks/useAnalysis";
 import { useSecondsLeft } from "@/hooks/useSecondsLeft";
 import { useServiceStatus } from "@/hooks/useServiceStatus";
@@ -14,6 +14,7 @@ import { RouteDetails } from "./details/RouteDetails";
 import { TripForm } from "./form/TripForm";
 import { TripSummary } from "./form/TripSummary";
 import { RouteComparison } from "./routes/RouteComparison";
+import { StartGuide } from "./map/StartGuide";
 import { Disclosures, Warnings } from "./status/Notices";
 import { AmbiguousTimeChoice, ErrorPanel, LoadingPanel } from "./status/StatusPanels";
 import { ForecastTimeline } from "./timeline/ForecastTimeline";
@@ -58,6 +59,7 @@ export function Workspace() {
   const [selection, setSelection] = useState<Selection>(NOTHING_SELECTED);
   const [seen, setSeen] = useState(0);
   const formRef = useRef<HTMLFormElement>(null);
+  const railRef = useRef<HTMLDivElement>(null);
   const waitSeconds = useSecondsLeft(retryAt);
 
   const data = state.status === "success" ? state.data : null;
@@ -68,6 +70,11 @@ export function Workspace() {
     setSelection(initialSelection(state.data));
     setEditing(false);
   }
+
+  // The rail may have scrolled to show the loading panel; new results start at the top.
+  useLayoutEffect(() => {
+    if (railRef.current) railRef.current.scrollTop = 0;
+  }, [seen]);
 
   const presented = state.status === "error" ? presentError(state.error) : null;
   const ambiguous =
@@ -151,45 +158,51 @@ export function Workspace() {
 
       <main className="flex min-h-0 flex-1 flex-col lg:flex-row">
         {/* On small screens `contents` lets the map sit between the form and results. */}
-        <div className="rail contents lg:block">
-          <div className="order-1 space-y-3 p-4">
-            {showForm ? (
-              <TripForm
-                values={values}
-                errors={fieldErrors}
-                busy={state.status === "loading"}
-                waitSeconds={waitSeconds}
-                ref={formRef}
-                onChange={handleChange}
-                onSubmit={handleSubmit}
-              />
-            ) : (
-              <TripSummary data={data} onEdit={() => setEditing(true)} />
-            )}
-
-            {state.status === "loading" && <LoadingPanel onCancel={cancel} />}
-
-            {state.status === "error" && ambiguous ? (
-              <AmbiguousTimeChoice
-                message={state.error.message}
-                options={ambiguous}
-                onChoose={(fold) => void send({ ...state.request, departure_time_fold: fold })}
-              />
-            ) : (
-              state.status === "error" &&
-              presented && (
-                <ErrorPanel
-                  error={presented}
+        <div ref={railRef} className={`rail contents lg:block ${data ? "" : "lg:bg-asphalt"}`}>
+          <div className="order-1">
+            <div className="dispatch">
+              {showForm ? (
+                <TripForm
+                  values={values}
+                  errors={fieldErrors}
+                  busy={state.status === "loading"}
                   waitSeconds={waitSeconds}
-                  onRetry={presented.retryable ? () => void send(state.request) : null}
+                  ref={formRef}
+                  onChange={handleChange}
+                  onSubmit={handleSubmit}
                 />
-              )
+              ) : (
+                <TripSummary data={data} onEdit={() => setEditing(true)} />
+              )}
+            </div>
+
+            {(state.status === "loading" || state.status === "error") && (
+              <div className="space-y-3 p-4">
+                {state.status === "loading" && <LoadingPanel onCancel={cancel} />}
+
+                {state.status === "error" && ambiguous ? (
+                  <AmbiguousTimeChoice
+                    message={state.error.message}
+                    options={ambiguous}
+                    onChoose={(fold) => void send({ ...state.request, departure_time_fold: fold })}
+                  />
+                ) : (
+                  state.status === "error" &&
+                  presented && (
+                    <ErrorPanel
+                      error={presented}
+                      waitSeconds={waitSeconds}
+                      onRetry={presented.retryable ? () => void send(state.request) : null}
+                    />
+                  )
+                )}
+              </div>
             )}
           </div>
 
           <div id="results" className="order-3 px-4 pb-6" tabIndex={-1}>
-            {data ? (
-              <>
+            {data && (
+              <div className="pt-2">
                 <Warnings warnings={data.warnings} />
                 <div role="tablist" aria-label="Results" className="tabs" onKeyDown={onTabKey}>
                   {TABS.map((tab) => (
@@ -211,7 +224,7 @@ export function Workspace() {
                   role="tabpanel"
                   id={`panel-${selection.tab}`}
                   aria-labelledby={`tab-${selection.tab}`}
-                  className="pt-3"
+                  className="pt-1.5"
                 >
                   {selection.tab === "compare" ? (
                     <RouteComparison
@@ -232,19 +245,12 @@ export function Workspace() {
                   )}
                 </div>
                 <Disclosures data={data} />
-              </>
-            ) : (
-              state.status === "idle" && (
-                <p className="border-t border-rule pt-3 text-sm text-ink-soft">
-                  Spotter compares up to three truck routes by the weather expected at each
-                  checkpoint when you get there, your cargo weight and drive time.
-                </p>
-              )
+              </div>
             )}
           </div>
         </div>
 
-        <div className="map-column order-2">
+        <div className="map-column order-2 lg:relative">
           <div
             className="relative h-[62dvh] min-h-96 lg:h-auto lg:min-h-0 lg:flex-1"
             data-testid="map-area"
@@ -268,13 +274,15 @@ export function Workspace() {
               />
             )}
           </div>
-          {data && (
+          {data ? (
             <ForecastTimeline
               data={data}
               routeId={selection.routeId}
               hour={selection.hour}
               onChange={setHour}
             />
+          ) : (
+            <StartGuide />
           )}
         </div>
       </main>

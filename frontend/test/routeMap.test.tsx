@@ -1,7 +1,11 @@
 /** The React lifecycle around the map, with MapLibre replaced by a recording fake. */
 import { act, render, screen } from "@testing-library/react";
 import { StrictMode } from "react";
-import RouteMap, { BASEMAP_STYLE, type RouteMapProps } from "@/components/map/RouteMap";
+import RouteMap, {
+  BASEMAP_STYLE,
+  CONTIGUOUS_US,
+  type RouteMapProps,
+} from "@/components/map/RouteMap";
 import { fixture } from "./helpers";
 
 const fake = vi.hoisted(() => {
@@ -122,6 +126,7 @@ describe("RouteMap", () => {
     );
     expect(live()).toHaveLength(1);
     expect(live()[0]!.options.style).toBe(BASEMAP_STYLE);
+    expect(live()[0]!.options).toMatchObject({ bounds: CONTIGUOUS_US });
     expect(live()[0]!.options.attributionControl).toEqual({ compact: false });
 
     view.rerender(

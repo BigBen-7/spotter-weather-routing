@@ -5,19 +5,28 @@ import type { ErrorPresentation } from "@/lib/api/errors";
 import type { DepartureFold } from "@/lib/api/types";
 import { formatDateTime } from "@/lib/format";
 
+/** A panel can appear below the trip form's fold on short screens, so bring it into view. */
+function reveal(panel: HTMLElement | null) {
+  panel?.scrollIntoView?.({ block: "nearest" });
+}
+
 /**
  * The analysis is one backend request, so there is no per-stage progress to report.
  * Only the real elapsed time is shown.
  */
 export function LoadingPanel({ onCancel }: { onCancel: () => void }) {
   const [seconds, setSeconds] = useState(0);
+  const panel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    reveal(panel.current);
+  }, []);
   useEffect(() => {
     const timer = setInterval(() => setSeconds((n) => n + 1), 1000);
     return () => clearInterval(timer);
   }, []);
 
   return (
-    <section className="panel" aria-busy="true">
+    <section ref={panel} className="panel" aria-busy="true">
       <p role="status" className="font-display text-base font-bold">
         Retrieving truck routes and assessing weather at each checkpoint…
       </p>
@@ -46,11 +55,15 @@ interface ErrorPanelProps {
 
 export function ErrorPanel({ error, waitSeconds, onRetry }: ErrorPanelProps) {
   const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => heading.current?.focus(), [error]);
+  const panel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    heading.current?.focus();
+    reveal(panel.current);
+  }, [error]);
   const limited = error.retryAfterSeconds !== null;
 
   return (
-    <section className="panel panel-error" role="alert">
+    <section ref={panel} className="panel panel-error" role="alert">
       <h2 ref={heading} tabIndex={-1} className="font-display text-base font-extrabold">
         {error.title}
       </h2>
@@ -88,10 +101,14 @@ export function AmbiguousTimeChoice({
   onChoose: (fold: DepartureFold) => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => heading.current?.focus(), []);
+  const panel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    heading.current?.focus();
+    reveal(panel.current);
+  }, []);
 
   return (
-    <section className="panel panel-warning" role="alert">
+    <section ref={panel} className="panel panel-warning" role="alert">
       <h2 ref={heading} tabIndex={-1} className="font-display text-base font-extrabold">
         Which departure do you mean?
       </h2>

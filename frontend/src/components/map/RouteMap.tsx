@@ -25,6 +25,22 @@ const BLANK_STYLE: StyleSpecification = {
   layers: [{ id: "background", type: "background", paint: { "background-color": "#e9e7df" } }],
 };
 
+/** West, south, east and north limits of the contiguous United States. */
+export const CONTIGUOUS_US: [[number, number], [number, number]] = [
+  [-124.8, 24.5],
+  [-66.9, 49.4],
+];
+
+/** The start guide's height and offset on wide screens (see `.start-guide`). */
+const START_GUIDE_CLEARANCE = 340;
+
+/** Keeps the whole country above the start guide, where the guide overlays the map. */
+function initialPadding(container: HTMLElement) {
+  if (!window.matchMedia("(min-width: 1024px)").matches) return 12;
+  const bottom = Math.min(START_GUIDE_CLEARANCE, Math.round(container.clientHeight * 0.55));
+  return { top: 16, right: 24, left: 24, bottom };
+}
+
 /** The details card's width plus its margin (see `.inspector`). */
 const DETAILS_CARD_WIDTH = 356;
 
@@ -68,8 +84,8 @@ export default function RouteMap(props: RouteMapProps) {
       instance = new Map({
         container: container.current,
         style: BASEMAP_STYLE,
-        center: [-97, 39],
-        zoom: 3.2,
+        bounds: CONTIGUOUS_US,
+        fitBoundsOptions: { padding: initialPadding(container.current) },
         attributionControl: { compact: false },
         dragRotate: false,
         pitchWithRotate: false,

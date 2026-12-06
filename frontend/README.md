@@ -105,19 +105,29 @@ Run that from the repository root after a change to the API contract.
 ## How the map reads
 
 - **Line and dots:** the risk at the estimated arrival time. This never changes with the slider.
-- **Wide band:** the forecast for the selected hour after departure. Moving the slider sends no
-  request and does not change the recommendation.
+- **Wide band:** the forecast for the selected hour after departure. It has a thin dark edge and
+  a pale gap between it and the arrival line, so the two read as separate marks even when both
+  are the same colour. Moving the slider sends no request and does not change the
+  recommendation.
+- **Summary under the slider:** for the selected route and hour, how many stretches are at each
+  category, the highest wind, rain and snow among them, and whether any stretch changes
+  category between +0 h and +48 h. Every figure is read from the response. The highest value is
+  a display aggregation, not a risk calculation. In calm weather every stretch is Low at every
+  hour, so the band correctly does not change colour; the summary says so.
 - Colour is never the only signal: levels also have names and letters (L, M, H, S, X, ?), and
   Unknown is hatched.
 - If the basemap cannot be loaded, routes are drawn on a blank background.
 
 ## Test results (2026-12-06, Node 26.14.0, macOS)
 
-- Vitest: **156 passed, 0 failed, 0 skipped** in 7 files. Coverage of `src/` excluding
-  `src/app/`: 96.66% statements, 88.38% branches, 97.08% functions, 98.34% lines.
-- Playwright (Chromium, production build): **13 passed**, and 52 of 52 over four repeats.
-  Covers the main flows, map and heatmap state read back from MapLibre, keyboard use, an axe
-  scan, and 320, 375, 768, 1024 and 1440 px widths.
+- Vitest: **172 passed, 0 failed, 0 skipped** in 8 files. Coverage of `src/` excluding
+  `src/app/`: 96.88% statements, 88.87% branches, 97.53% functions, 98.30% lines.
+- Playwright (Chromium, production build): **25 passed**, and 75 of 75 over three repeats.
+  Covers the main flows, map and heatmap state read back from MapLibre, the heatmap's colours
+  read from screenshots (all-Low, mixed and Unknown forecasts on one fixed route at +0, +12,
+  +24 and +48 h, and zoom 4 to 12), keyboard use, an axe
+  scan, text sizes, what is visible without scrolling at 1440×900 and 1280×720, and 320,
+  375, 768, 1024 and 1440 px widths.
 - ESLint (no warnings allowed), Prettier check, `tsc` and `next build`: clean.
 
 ## Deploying to Vercel (not done)

@@ -31,7 +31,7 @@ function Field({
 }) {
   const describedBy = [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(" ");
   return (
-    <div>
+    <div className="relative">
       <label htmlFor={id} className="field-label">
         {label}
       </label>
@@ -94,10 +94,14 @@ export function TripForm(props: TripFormProps) {
 
   return (
     <form ref={ref} noValidate onSubmit={submit} aria-label="Trip details">
-      <div className="space-y-3">
+      <h2 className="group-heading">Route</h2>
+      <div className="route-legs space-y-2">
         {place("origin", "Origin", "A")}
         {place("destination", "Destination", "B")}
+      </div>
 
+      <h2 className="group-heading group-rule">Departure and load</h2>
+      <div className="space-y-2">
         <Field
           id={id("departure_time")}
           label="Departure date and time"
@@ -143,7 +147,10 @@ export function TripForm(props: TripFormProps) {
             />
           )}
         </Field>
+      </div>
 
+      <h2 className="group-heading group-rule">Weather sampling</h2>
+      <div>
         <fieldset aria-describedby={`${id("checkpoint_interval_miles")}-hint`}>
           <legend className="field-label">Weather checkpoint every</legend>
           <div className="segmented">

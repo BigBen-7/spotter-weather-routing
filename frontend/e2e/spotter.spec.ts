@@ -93,6 +93,43 @@ test.describe("desktop", () => {
     expect(errors).toEqual([]);
   });
 
+  for (const name of ["three-routes", "none-eligible"] as const) {
+    test(`shows every route summary without scrolling (${name})`, async ({ page }) => {
+      const answer = fixture(name);
+      await openResults(page, answer);
+      for (const route of answer.routes) {
+        await expect(page.getByTestId(`route-card-${route.id}`)).toBeInViewport({ ratio: 1 });
+      }
+      expect(await page.locator(".rail").evaluate((rail) => rail.scrollTop)).toBe(0);
+    });
+  }
+
+  test("frames the contiguous United States above the start guide", async ({ page }) => {
+    await mockServices(page, [succeed(data)]);
+    await page.goto("/");
+    await mapIdle(page);
+    const guide = (await page
+      .getByRole("region", { name: "How Spotter compares routes" })
+      .boundingBox())!;
+    const map = (await page.getByTestId("route-map").boundingBox())!;
+    // The country's corners, as screen positions.
+    for (const corner of [
+      [-124.8, 49.4],
+      [-66.9, 49.4],
+      [-124.8, 24.5],
+      [-66.9, 24.5],
+    ] as [number, number][]) {
+      const at = await onScreen(page, corner);
+      expect(at.x).toBeGreaterThanOrEqual(map.x);
+      expect(at.x).toBeLessThanOrEqual(map.x + map.width);
+      expect(at.y).toBeGreaterThanOrEqual(map.y);
+      expect(at.y).toBeLessThanOrEqual(guide.y);
+    }
+    // The guide does not cover the map credit.
+    const credit = (await page.getByText("Test basemap credit").boundingBox())!;
+    expect(guide.y + guide.height).toBeLessThanOrEqual(credit.y);
+  });
+
   test("moves the heatmap through time without new requests", async ({ page }, info) => {
     const posts = await openResults(page);
     const verdict = await page.getByTestId("recommendation").textContent();
@@ -268,6 +305,78 @@ test.describe("desktop", () => {
     await page.keyboard.press("Enter");
     await expect(page.getByRole("heading", { name: "Weather heatmap: Route 2" })).toBeVisible();
   });
+});
+
+/** Text drawn below 13px, ignoring the map canvas furniture (credits and scale). */
+function smallText(page: Page) {
+  return page.evaluate(() => {
+    const found: string[] = [];
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      const el = node.parentElement;
+      const text = node.textContent?.trim();
+      if (!text || !el || !el.checkVisibility()) continue;
+      if (el.closest("script, style, .maplibregl-map, .sr-only")) continue;
+      if (parseFloat(getComputedStyle(el).fontSize) < 13) found.push(text);
+    }
+    return found;
+  });
+}
+
+for (const width of [1440, 375]) {
+  test(`has no interface text under 13px at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await mockServices(page, [succeed(data)]);
+    await page.goto("/");
+    await expect(page.getByText("Service ready")).toBeVisible();
+    expect(await smallText(page)).toEqual([]);
+
+    await fillAndSubmit(page);
+    await expect(page.getByTestId("recommendation")).toBeVisible();
+    expect(await smallText(page)).toEqual([]);
+
+    await page.getByRole("tab", { name: "Route details" }).click();
+    await page.getByRole("button", { name: /Mile 100/ }).click();
+    await expect(page.getByTestId("inspector")).toBeVisible();
+    expect(await smallText(page)).toEqual([]);
+  });
+}
+
+test("keeps the whole form on a 1280×720 screen", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await mockServices(page, [succeed(data)]);
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "Compare routes" })).toBeInViewport({ ratio: 1 });
+});
+
+test("brings the loading and error panels into view on a 1280×720 screen", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await mockServices(page, [
+    () => new Promise<void>(() => {}), // never answers, so the loading panel stays
+    fail(502, "routing_unavailable", "The routing provider could not be reached."),
+  ]);
+  await page.goto("/");
+  await fillAndSubmit(page);
+  const cancel = page.getByRole("button", { name: "Cancel" });
+  await expect(cancel).toBeInViewport({ ratio: 1 });
+  await cancel.click();
+  await page.getByRole("button", { name: "Compare routes" }).click();
+  await expect(page.locator(".panel-error")).toBeInViewport({ ratio: 1 });
+});
+
+test("shows new results from the top after the loading panel scrolled", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  let answer = () => {};
+  const waiting = new Promise<void>((resolve) => (answer = resolve));
+  await mockServices(page, [(route) => waiting.then(() => succeed(data)(route))]);
+  await page.goto("/");
+  await fillAndSubmit(page);
+  const rail = page.locator(".rail");
+  await expect.poll(() => rail.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  answer();
+  await expect(page.getByTestId("recommendation")).toBeInViewport({ ratio: 1 });
+  expect(await rail.evaluate((el) => el.scrollTop)).toBe(0);
 });
 
 for (const [name, viewport] of [

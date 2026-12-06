@@ -49,18 +49,18 @@ function CheckpointRow({
         </span>
         <span className="min-w-0 flex-1 text-left">
           <RiskBadge level={checkpoint.risk.level} text={checkpoint.risk.summary} />
-          <span className="block text-xs text-ink-soft">
+          <span className="block text-sm text-ink-soft">
             {checkpoint.eta_local
               ? formatDateTime(checkpoint.eta_local)
               : "Arrival time not available"}
           </span>
-          <span className="data block text-xs text-ink-soft">
+          <span className="data block text-sm text-ink-soft">
             {weather
               ? `Wind ${formatSpeed(weather.wind_speed_mph)} · Rain ${formatPrecipitation(weather.rain_in_per_hr)} · Snow ${formatPrecipitation(weather.snow_in_per_hr)}`
               : "Weather not available"}
           </span>
           {!checkpoint.data_complete && (
-            <span className="block text-xs font-semibold">
+            <span className="block text-sm font-semibold">
               Incomplete{missing.length ? `: ${missing.join(", ")} missing` : ""}
               {checkpoint.unavailable_reason
                 ? ` · ${describeUnavailable(checkpoint.unavailable_reason)}`
@@ -211,7 +211,7 @@ export const RouteDetails = memo(function RouteDetails({
             <span aria-hidden="true">{open ? "−" : "+"}</span>
           </button>
         </h3>
-        <p className="mb-1 text-xs text-ink-soft">Weather expected when the truck arrives.</p>
+        <p className="mb-1 text-sm text-ink-soft">Weather expected when the truck arrives.</p>
         <OpenMeteoCredit />
         <ol id="checkpoint-list" ref={list} hidden={!open} className="mt-2">
           {route.checkpoints.map((checkpoint) => (

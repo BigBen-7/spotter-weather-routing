@@ -46,6 +46,95 @@ Date: 2026-12-06. Setup, tests and deployment steps: [frontend README](../../../
 - `NEXT_PUBLIC_EXPOSE_MAP=true` exposes the map object to Playwright so tests can read what is
   drawn. It is unset in normal builds.
 
+## Visual design
+
+Approved by the owner on 2026-12-06, applying the `frontend-design` skill within the product
+brief. Recorded before the changes below were made.
+
+**Direction: a dispatch board drawn in highway signage on a road atlas.** The reader is someone
+deciding which way to send a loaded truck, so the tone is utilitarian and precise rather than
+decorative.
+
+- **Three surfaces.** Dark asphalt is what the user tells Spotter (the trip). Warm paper is the
+  decision (recommendation and comparison). The map is the evidence.
+- **What should be remembered:** interstate shields, a guide-sign recommendation, and a strip
+  map of risk for each route, read one above the other.
+- **Type:** Overpass for headings, Atkinson Hyperlegible Next for text, Overpass Mono for
+  figures. At least 14 px for body text and 13 px for labels. Smaller sizes only for map
+  credits, the scale bar and letters drawn on map markers.
+- **Colour:** saturated colour means risk. Sign blue means an action. White and lane yellow are
+  used for detail on asphalt.
+
+Approved scope:
+
+1. A route comparison in which all three summaries are visible together at 1440×900, without
+   removing information or changing interactions.
+2. A first screen with grouped trip fields, the map framed on the contiguous United States,
+   and a short key to risk levels and ranking priorities. No sample routes or data.
+3. Larger type, stronger contrast and clearer hierarchy.
+
+Not approved, so not done: reordering results on phones, redesigning the forecast control,
+and further motion, depth or loading-state work.
+
+Parts of the skill set aside because the brief rules them out: gradient meshes, grain, custom
+cursors, scroll-triggered effects, and layouts that break the grid at the map's expense.
+
+Outcome, measured with test fixtures in Chromium:
+
+- At 1440×900 all three route summaries are visible without scrolling. At 1280×720 the first
+  two are. Long addresses, warnings or several notices push later cards down, and the panel
+  scrolls.
+- To make room, the side panel is wider (500 px from 1280, 520 px from 1440), so the map is
+  narrower. From 1280 px the metric names are one column header instead of a label per card.
+- Until the first comparison, the risk and ranking key covers the lower part of the map on
+  desktop.
+- The taller form pushed the loading and error panels below the fold at 1280×720. They are
+  now scrolled into view when they appear, and new results start at the top of the panel.
+
+## Heatmap legibility
+
+Approved by the owner on 2026-12-06 after an investigation. Recorded before the changes were
+made.
+
+**Finding.** The slider did update the map, and the tests could prove it by reading
+feature-state. But in calm weather every stretch is Low at every hour (a live Denver to Omaha
+analysis was Low on all 23 stretches for all 49 hours, with wind of 8 to 12 mph), so the
+correct picture does not change. Nothing on screen said so, and the band was a faint halo of
+the same hue as the arrival line, so no change looked like a broken control.
+
+**Approved changes, frontend only.**
+
+- **A summary for the selected hour and route**, built only from values in the response: how
+  many stretches are at each category, the highest wind, rain and snow among them, and whether
+  any stretch changes category anywhere in 0 to 48 h. The highest value is a display
+  aggregation of backend readings. It classifies nothing and is not a risk calculation.
+- **A band that reads as its own mark.** Wider at every zoom, stronger opacity, a thin dark
+  edge, and a gap of basemap-coloured white between the band and the arrival line. The palette
+  is unchanged: FR-11 asks for the risk category, so there are no extra shades within Low and
+  no invented variation.
+- **Unknown stretches stay grey and hatched**, with darker stripes so the hatch is visible on
+  the pale basemap.
+- **Slider labels aligned** to the positions the thumb actually reaches.
+- **Browser tests read pixels**, not only feature-state, for an all-Low, a mixed and an Unknown
+  forecast on one fixed route.
+
+Not changed: the backend, the API contract, thresholds, classifications, recommendations, and
+what the slider is independent of (it never changes the recommendation).
+
+Outcome, measured in Chromium with test fixtures:
+
+- On one fixed route, the band's colour is read from screenshots at +0, +12, +24 and +48 h for
+  an all-Low, a mixed and an Unknown forecast, and at zoom 4, 6, 8, 10 and 12 at least 8 px of
+  band shows each side of the gap. The arrival line's colour does not change with the hour.
+  Removing the gap layer makes these tests fail.
+- All-Low and Unknown-section forecasts are the fixture with its readings rewritten, so they
+  exist only in the tests.
+- The summary adds height to the forecast panel, so the map is shorter: 614 px at 1440×900
+  (about 644 before), 434 px at 1280×720 and 352 px at 1024×700. The existing minimum of 340 px
+  at 1024×700 holds because the panel's spacing was tightened; the test was not changed.
+- With live calm weather every stretch is still Low at every hour, so the band does not change
+  colour. That is the correct picture, and the summary now says so.
+
 ## Not decided
 
 Public deployment. It waits on the owner's review of TomTom's terms

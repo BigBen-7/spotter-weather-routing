@@ -1,21 +1,27 @@
 @import "tailwindcss";
 
 /*
- * Design language: highway signage on a road atlas. Warm paper, near-black ink, an
- * asphalt header with a lane stripe, and sign blue for anything the user can act on.
- * Saturated colour is reserved for risk (see lib/risk.ts).
+ * Design language: a dispatch board in highway signage on a road atlas. Asphalt holds the
+ * trip, warm paper the decision, the map the evidence. Sign blue marks an action, and
+ * saturated colour is reserved for risk (see lib/risk.ts).
+ * See docs/engineering/decisions/0002-frontend-design.md.
  */
 @theme {
   --color-ink: #101b1f;
-  --color-ink-soft: #4a585e;
+  --color-ink-soft: #3b484e;
   --color-paper: #f3f1ea;
   --color-card: #fcfbf7;
-  --color-rule: #d6d1c2;
+  --color-rule: #c9c2ae;
   --color-asphalt: #0c2a33;
   --color-sign: #1b4fc4;
   --color-sign-dark: #123a94;
   --color-lane: #f2c230;
   --color-alert: #a11218;
+  --color-on-asphalt-soft: #c3d3d9;
+
+  /* The smallest text size in the interface: labels. Body text uses `text-sm` (14px). */
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.35;
 }
 
 @theme inline {
@@ -90,7 +96,13 @@
 
   /* Layout */
   .rail {
-    @apply lg:w-[400px] lg:shrink-0 lg:overflow-y-auto lg:border-r lg:border-rule xl:w-[430px];
+    @apply lg:w-[400px] lg:shrink-0 lg:overflow-y-auto lg:border-r lg:border-rule xl:w-[500px];
+  }
+  /* Room for the whole comparison on large screens. */
+  @media (min-width: 1440px) {
+    .rail {
+      width: 520px;
+    }
   }
   .map-column {
     @apply flex min-w-0 flex-col lg:min-h-0 lg:flex-1;
@@ -98,22 +110,22 @@
 
   /* Form */
   .field-label {
-    @apply mb-1 flex items-center gap-2 font-display text-sm font-bold;
+    @apply mb-1 flex items-center gap-2 font-display text-[0.9375rem] leading-5 font-bold;
   }
   .field-hint {
-    @apply mt-1 text-xs text-ink-soft;
+    @apply mt-1 text-sm leading-snug text-ink-soft;
   }
   .field-error {
     @apply mt-1 text-sm font-semibold text-alert;
   }
   .input {
-    @apply h-11 w-full min-w-0 rounded-sm border border-ink/40 bg-card px-3 text-base;
+    @apply h-11 w-full min-w-0 rounded-sm border border-ink/55 bg-card px-3 text-base text-ink;
   }
   .input[aria-invalid="true"] {
     @apply border-2 border-alert;
   }
   .endpoint-tag {
-    @apply inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-ink font-display text-[0.6875rem] font-black text-white;
+    @apply inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-ink font-display text-xs leading-none font-black text-white;
   }
 
   .segmented {
@@ -151,9 +163,95 @@
     @apply inline-flex size-9 shrink-0 items-center justify-center rounded-sm border border-ink/50 bg-card text-xl leading-none disabled:cursor-not-allowed disabled:opacity-40;
   }
 
+  /* The trip, on asphalt: what the user has told Spotter. */
+  .dispatch {
+    @apply bg-asphalt px-4 py-2.5 text-white;
+  }
+  .dispatch :focus-visible,
+  .dispatch .segmented input:focus-visible + span {
+    outline-color: var(--color-lane);
+  }
+  .group-heading {
+    @apply mb-1.5 font-display text-xs font-extrabold tracking-[0.12em] text-lane uppercase;
+  }
+  .group-rule {
+    @apply mt-3 border-t border-white/20 pt-2.5;
+  }
+  .dispatch .field-hint,
+  .dispatch-note {
+    @apply text-sm leading-snug text-on-asphalt-soft;
+  }
+  .dispatch .field-error {
+    color: #ffb4a9;
+  }
+  .dispatch .input {
+    @apply border-white;
+  }
+  .dispatch .input[aria-invalid="true"] {
+    border: 3px solid #ff8a80;
+  }
+  .dispatch .segmented {
+    @apply border-white/60 bg-transparent;
+  }
+  .dispatch .segmented > label {
+    @apply border-white/60;
+  }
+  .dispatch .segmented input:checked + span {
+    @apply bg-card text-ink;
+  }
+  /* Guide-sign button: blue with an inset white border. */
+  .dispatch .button-primary {
+    box-shadow:
+      inset 0 0 0 2px var(--color-sign),
+      inset 0 0 0 3px #ffffff;
+  }
+  .dispatch .button-primary:disabled {
+    box-shadow: none;
+    @apply bg-white/15 text-on-asphalt-soft;
+  }
+  .dispatch .button-secondary {
+    @apply border-white/70 bg-transparent text-white hover:bg-white/10;
+  }
+  .dispatch .endpoint-tag {
+    @apply bg-card text-ink;
+  }
+
+  /* A and B in a gutter, joined by a lane line. */
+  .route-legs > div {
+    @apply pl-9;
+  }
+  .route-legs .endpoint-tag {
+    position: absolute;
+    left: 0;
+    top: 2.125rem;
+  }
+  .route-legs > div:first-child::after,
+  .route-legs-compact > li:first-child::after {
+    content: "";
+    position: absolute;
+    left: 0.6875rem;
+    border-left: 2px dashed var(--color-lane);
+  }
+  .route-legs > div:first-child::after {
+    top: 3.75rem;
+    bottom: -2.5rem;
+  }
+  .route-legs-compact > li {
+    @apply relative;
+  }
+  .route-legs-compact > li:first-child::after {
+    top: 1.5rem;
+    bottom: -0.25rem;
+  }
+
+  /* Before the first comparison: a key to the marks and the ranking order. */
+  .start-guide {
+    @apply border-t-4 border-ink bg-card p-4 lg:absolute lg:bottom-12 lg:left-3 lg:z-10 lg:w-[calc(100%-1.5rem)] lg:max-w-[38rem] lg:border-2 lg:border-t-4 lg:p-3.5 lg:shadow-lg;
+  }
+
   /* Panels */
   .panel {
-    @apply border-l-4 border-ink bg-card p-3;
+    @apply border-l-4 border-ink bg-card p-3 text-ink;
   }
   .panel-error {
     @apply border-alert;
@@ -177,7 +275,7 @@
     @apply flex border-b-2 border-ink;
   }
   .tabs > button {
-    @apply flex-1 py-2 font-display text-sm font-extrabold text-ink-soft;
+    @apply flex-1 py-1 font-display text-[0.9375rem] font-extrabold text-ink-soft;
   }
   .tabs > button[aria-selected="true"] {
     @apply bg-ink text-white;
@@ -186,16 +284,39 @@
     @apply mb-1 font-display text-sm font-extrabold tracking-wide uppercase;
   }
   .stat-label {
-    @apply text-xs text-ink-soft;
+    @apply text-xs leading-tight text-ink-soft;
+  }
+  /* The comparison reads as a table on wide screens: one header, aligned values. */
+  .metric-grid {
+    @apply grid grid-cols-3 gap-x-2 gap-y-2 sm:grid-cols-6 lg:grid-cols-3 xl:grid-cols-6;
+  }
+  .metric-header {
+    @apply hidden items-end gap-x-2 border-b-2 border-ink px-[13px] pb-1 text-xs leading-tight font-bold xl:grid xl:grid-cols-6;
+  }
+  .stat-value {
+    @apply w-fit border-b-[3px] border-transparent font-mono text-base leading-snug font-bold tabular-nums;
+  }
+  .stat-zero {
+    @apply font-normal text-ink-soft;
+  }
+  /* "Not scored" and "Not available" are words, not figures. */
+  .stat-words {
+    @apply font-sans text-sm whitespace-nowrap;
   }
 
   /* The recommendation reads like a guide sign. */
   .verdict {
-    @apply rounded-md bg-asphalt p-3 text-white;
+    @apply rounded-md bg-asphalt text-white;
     box-shadow:
       inset 0 0 0 3px var(--color-asphalt),
       inset 0 0 0 5px #ffffff;
-    padding: 0.875rem 1rem;
+    padding: 0.625rem 0.9375rem;
+  }
+  .verdict-rule {
+    @apply border-t border-white/25 pt-1.5 text-on-asphalt-soft;
+  }
+  .verdict-none .verdict-rule {
+    @apply border-ink/20 text-ink-soft;
   }
   .verdict-none {
     @apply border-2 border-dashed border-alert bg-card text-ink;
@@ -203,7 +324,7 @@
   }
 
   .route-card {
-    @apply relative rounded-sm border border-rule bg-card p-3 transition-shadow;
+    @apply relative rounded-sm border border-rule bg-card px-3 py-2 transition-shadow;
   }
   .route-card:hover {
     @apply border-ink/50;
@@ -265,7 +386,7 @@
   }
 
   .callout {
-    @apply border-l-4 border-ink/40 py-1 pl-2.5 text-sm;
+    @apply border-l-4 border-ink/40 py-0.5 pl-2.5 text-sm leading-snug;
   }
   .callout-excluded {
     @apply border-alert;
@@ -291,7 +412,7 @@
 
   /* Risk marks */
   .risk-swatch {
-    @apply inline-flex size-[1.125rem] shrink-0 items-center justify-center rounded-full font-display text-[0.6875rem] leading-none font-black;
+    @apply inline-flex size-5 shrink-0 items-center justify-center rounded-full font-display text-xs leading-none font-black;
   }
   .hatched {
     background-image: repeating-linear-gradient(
@@ -301,7 +422,7 @@
     );
   }
   .strip {
-    @apply relative h-3.5 w-full overflow-hidden rounded-[2px] bg-rule;
+    @apply relative h-3 w-full overflow-hidden rounded-[2px] bg-rule;
   }
   .strip > span {
     @apply absolute inset-y-0;
@@ -321,43 +442,62 @@
 
   /* Forecast timeline */
   .timeline {
-    @apply shrink-0 border-t-2 border-ink bg-card px-4 py-2.5;
+    @apply shrink-0 border-t-2 border-ink bg-card px-4 py-2;
   }
+  /*
+   * The thumb is 16 px wide in both engines, so its centre runs from 8 px to (width - 8 px).
+   * The tick marks and the labels use the same positions.
+   */
   .slider {
     @apply h-7 w-full cursor-pointer appearance-none bg-transparent;
+    --slider-track:
+      repeating-linear-gradient(90deg, var(--color-asphalt) 0 1px, transparent 1px 2.0833333%) 7.5px
+        0 / calc(100% - 15px) 100% no-repeat,
+      linear-gradient(90deg, transparent calc(100% - 1px), var(--color-asphalt) 0) 7.5px 0 /
+        calc(100% - 15px) 100% no-repeat,
+      #cfd6d8;
   }
   .slider::-webkit-slider-runnable-track {
     height: 8px;
-    background: repeating-linear-gradient(90deg, var(--color-asphalt) 0 1px, #cfd6d8 1px 2.0833%);
+    background: var(--slider-track);
   }
   .slider::-moz-range-track {
     height: 8px;
-    background: repeating-linear-gradient(90deg, var(--color-asphalt) 0 1px, #cfd6d8 1px 2.0833%);
+    background: var(--slider-track);
   }
   .slider::-webkit-slider-thumb {
     appearance: none;
-    width: 14px;
-    height: 26px;
-    margin-top: -9px;
+    box-sizing: border-box;
+    width: 16px;
+    height: 28px;
+    margin-top: -10px;
     border: 2px solid #fff;
     border-radius: 3px;
     background: var(--color-sign);
     box-shadow: 0 0 0 1px var(--color-ink);
   }
   .slider::-moz-range-thumb {
-    width: 10px;
-    height: 22px;
+    box-sizing: border-box;
+    width: 16px;
+    height: 28px;
     border: 2px solid #fff;
     border-radius: 3px;
     background: var(--color-sign);
     box-shadow: 0 0 0 1px var(--color-ink);
   }
   .slider-ticks {
-    @apply flex justify-between text-[0.6875rem] text-ink-soft;
+    @apply relative h-4 text-xs text-ink-soft;
+  }
+  .slider-ticks > span {
+    @apply absolute top-0 -translate-x-1/2 whitespace-nowrap;
+    left: calc(8px + (100% - 16px) * var(--at));
+  }
+  .hour-summary {
+    @apply mt-1 border-l-4 border-sign pl-2.5 text-sm leading-snug;
   }
   /* Neutral on purpose: the keys explain the mark, not a risk level. */
   .key-band {
-    @apply inline-block h-3 w-6 rounded-[2px] bg-ink/20;
+    @apply inline-block h-3 w-6 rounded-[2px] border border-ink/60 bg-ink/25;
   }
   .key-line {
     @apply inline-block h-1 w-6 rounded-[2px] bg-ink;
@@ -365,7 +505,7 @@
 
   /* Map furniture */
   .map-note {
-    @apply z-10 w-max max-w-[90%] border border-ink bg-card px-3 py-1.5 text-xs font-semibold shadow;
+    @apply z-10 w-max max-w-[90%] border border-ink bg-card px-3 py-1.5 text-sm font-semibold shadow;
   }
   .endpoint-marker {
     @apply flex size-7 items-center justify-center rounded-full border-2 border-white bg-ink font-display text-sm font-black text-white shadow-md;
