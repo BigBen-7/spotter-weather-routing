@@ -42,8 +42,16 @@
 
 - Client IP headers: [web services](https://render.com/docs/web-services),
   [FAQ](https://render.com/docs/faq) and
-  [DDoS protection](https://render.com/docs/ddos-protection) do not describe
-  `X-Forwarded-For` or any client address header. The community forum could not be searched.
+  [DDoS protection](https://render.com/docs/ddos-protection) do not describe any client
+  address header (checked 2026-12-06). DDoS protection says Render uses Cloudflare.
+- Cloudflare [HTTP headers](https://developers.cloudflare.com/fundamentals/reference/http-headers/)
+  (modified 2026-11-15): `CF-Connecting-IP` carries the connecting client's address to the
+  origin and holds one address; `X-Forwarded-For` keeps what the client sent and appends.
+- Observed on the deployed service, 2026-12-06 (not documented by Render): the app's socket
+  address was loopback; `CF-Connecting-IP`, `X-Forwarded-For` (3 entries, 4 when one was
+  forged), `CF-Ray` and `Rndr-Id` reached Django; a request that sent its own
+  `CF-Connecting-IP` got `403 error code: 1000` before reaching the app; a forged
+  `CF_Connecting_IP` or `True-Client-IP` did not change the value the app read.
 
 - [Blueprint spec](https://render.com/docs/blueprint-spec),
   [web services](https://render.com/docs/web-services),

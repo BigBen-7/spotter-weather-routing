@@ -45,6 +45,6 @@ avoid it. The countries TomTom reports for each route are still checked
 | Processes | One gunicorn worker with threads | Shared quota state without Redis |
 | Pins | Django 5.2 LTS | Long-term support release |
 | Client rate limit | DRF throttle, 10 POSTs per minute per IP, in-memory cache with a lock | Protects provider quotas without Redis, authentication or a new dependency |
-| Client address | Ignore `X-Forwarded-For` until Render's forwarding behaviour is observed | A client cannot pick its own identity; Render's header format is undocumented |
+| Client address | `CF-Connecting-IP` on Render, otherwise the socket address; never `X-Forwarded-For` (revised 2026-12-06) | Public requests reach the app from loopback; Cloudflare refused requests that supplied the header; a forwarded chain can be forged |
 
 TD references are the open items in specification section 11.

@@ -11,10 +11,12 @@
 - **TomTom terms.** The developer terms that govern an API key could not be read, so it is not
   established that TomTom results may be shown on a MapLibre/OpenFreeMap map, or what
   attribution they need. See [attribution and terms](../research/attribution-and-terms.md).
-- **Client address behind Render.** Render's documentation does not describe
-  `X-Forwarded-For`, so `TRUSTED_PROXY_COUNT` is left at `0` and the header is ignored. The
-  address seen is then likely Render's proxy, in which case unrelated users share one limit of
-  10 per minute. [Check after deploying](../../backend/README.md#verify-the-rate-limit).
+- **Client address behind Render.** The rate limit relies on `CF-Connecting-IP`, as observed
+  on Render's public route. Render's documentation does not promise it. If it disappears,
+  requests fall back to the connecting address (`127.0.0.1`), everyone shares one limit and a
+  warning is logged. Requests that reach the service without passing through Cloudflare (for
+  example over a private network) could set the header themselves; this was not tested.
+- IPv6 addresses are counted individually, so a client holding many can exceed the limit.
 - The geocoding confidence threshold (0.6) has not been tuned against real queries.
 
 ## Product limitations

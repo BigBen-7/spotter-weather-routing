@@ -68,9 +68,12 @@ ROUTE_ANALYSIS_RATE_LIMIT = os.environ.get("ROUTE_ANALYSIS_RATE_LIMIT", "10/min"
 if not re.fullmatch(r"[1-9][0-9]*/[smhd][a-z]*", ROUTE_ANALYSIS_RATE_LIMIT):
     raise ImproperlyConfigured("ROUTE_ANALYSIS_RATE_LIMIT must look like '10/min'.")
 
-# Whether CF-Connecting-IP identifies the client for the rate limit. Enable it only behind a
-# proxy that overwrites the header, or a caller can choose their own identity.
-TRUST_CF_CONNECTING_IP = env_bool("TRUST_CF_CONNECTING_IP")
+# Whether CF-Connecting-IP identifies the client for the rate limit. On by default on Render,
+# where public traffic passes through Cloudflare, which sets the header and refuses requests
+# that already carry it. Off elsewhere: without such a proxy a caller could choose it.
+TRUST_CF_CONNECTING_IP = env_bool(
+    "TRUST_CF_CONNECTING_IP", default=bool(os.environ.get("RENDER_EXTERNAL_HOSTNAME"))
+)
 
 # DRF's proxy setting. The rate limit no longer reads it: see spotter/api/client_ip.py.
 TRUSTED_PROXY_COUNT = int(os.environ.get("TRUSTED_PROXY_COUNT", "0"))

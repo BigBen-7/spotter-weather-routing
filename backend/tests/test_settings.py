@@ -42,6 +42,26 @@ def test_rate_limit_defaults():
     assert result.stdout.strip() == "10/min 0"
 
 
+@pytest.mark.parametrize(
+    ("env", "trusted"),
+    [
+        ({}, False),
+        ({"RENDER_EXTERNAL_HOSTNAME": "spotter.onrender.com"}, True),
+        (
+            {"RENDER_EXTERNAL_HOSTNAME": "spotter.onrender.com", "TRUST_CF_CONNECTING_IP": "false"},
+            False,
+        ),
+    ],
+)
+def test_cloudflare_client_header_is_trusted_only_on_render_by_default(env, trusted):
+    result = run(
+        "import config.settings as s; print(s.TRUST_CF_CONNECTING_IP)",
+        DJANGO_SECRET_KEY="x",
+        **env,
+    )
+    assert result.stdout.strip() == str(trusted)
+
+
 def test_local_debug_needs_no_secret():
     result = run("import config.settings as s; print(s.DEBUG)", DJANGO_DEBUG="true")
     assert result.stdout.strip() == "True"
