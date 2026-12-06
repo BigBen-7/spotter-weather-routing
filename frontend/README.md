@@ -5,7 +5,7 @@ map with checkpoint weather, and a 0–48 hour weather heatmap. It is a static N
 calls the Django API directly from the browser. All routing, weather, risk, ranking and
 heatmap values come from that API; nothing is recalculated here.
 
-**Do not deploy this publicly yet.** See [Before publishing](#before-publishing).
+**Deployed for the interview assessment.** See [Before publishing](#before-publishing) for what is not legally cleared.
 
 ## Requirements
 
@@ -130,31 +130,42 @@ Run that from the repository root after a change to the API contract.
   375, 768, 1024 and 1440 px widths.
 - ESLint (no warnings allowed), Prettier check, `tsc` and `next build`: clean.
 
-## Deploying to Vercel (not done)
+## Deploying to Vercel (done 2026-12-06)
 
-Complete [Before publishing](#before-publishing) first. Importing a repository into Vercel
-starts a deployment, so do not import it before then.
+Live at <https://spotter-weather-routing-nine.vercel.app>, project `spotter-weather-routing`
+(Hobby team), built from `main` with **Root Directory** `frontend` and the Next.js preset.
 
-1. Import the GitHub repository and set **Root Directory** to `frontend`. The framework
-   preset is Next.js; keep its default commands.
-2. Use Node.js **26.x** (also set by `engines.node`).
-3. Add environment variables:
-   - `NEXT_PUBLIC_API_BASE_URL` = `https://spotter-api-u91z.onrender.com`
-   - `ENABLE_EXPERIMENTAL_COREPACK` = `1`, so that Vercel uses the pnpm version pinned in
-     `package.json` instead of choosing one from the lockfile.
-   - Do **not** set `NEXT_PUBLIC_EXPOSE_MAP`; it exists only for browser tests.
-4. Deploy, then add the site's origin (for example `https://your-app.vercel.app`, no trailing
-   slash) to `CORS_ALLOWED_ORIGINS` on the Render service, keeping any origins already there.
-5. Check one real comparison in the deployed site.
+Settings that matter:
 
-Preview deployments have their own origins, so API calls from them are blocked unless each
-origin is added. No Vercel build has been run; check the first build log for the Node and pnpm
-versions it used. Changing `NEXT_PUBLIC_API_BASE_URL` needs a new build.
+- Node.js **26.x** (also set by `engines.node`). Vercel provided 26.13.1; the project asks for
+  26.14 or newer in `devEngines.runtime`, and pnpm downloads that for its scripts, as it does
+  locally.
+- **Install and Build commands are overridden.** Vercel looks for `packageManager` at the
+  repository root, which has no `package.json`, so it picked an old pnpm that cannot read the
+  lockfile and crashes on Node 26. The install command installs the pnpm version named in
+  `frontend/package.json` into `/tmp` (outside the project, because npm refuses to run in a
+  folder whose `devEngines` it cannot satisfy), then runs `pnpm install --frozen-lockfile`.
+  The build command is that pnpm's `build`. `ENABLE_EXPERIMENTAL_COREPACK=1` is set but has no
+  effect here.
+- `NEXT_PUBLIC_API_BASE_URL` = `https://spotter-api-u91z.onrender.com`, for Production and
+  Preview. Changing it needs a new build. `NEXT_PUBLIC_EXPOSE_MAP` is not set.
+- No provider key is in Vercel. The TomTom key stays on Render.
+
+On Render, `CORS_ALLOWED_ORIGINS` must list the exact origin, with no trailing slash and no
+wildcard. It now includes `https://spotter-weather-routing-nine.vercel.app` and
+`http://localhost:3000`. Preview deployments and the other Vercel aliases have different
+origins, so their API calls are blocked unless each is added.
+
+Deploying: pushing to `main` does not start a deployment by itself in this setup, so create one
+with the Vercel CLI (`vercel deploy` from a linked project) or from the dashboard. A branch
+named `vercel-preview` exists at the first deployed commit and can be deleted.
 
 ## Before publishing
 
 - **TomTom:** the binding developer terms have not been read, and whether results may be shown
-  on a non-TomTom map is unresolved. This is not legally cleared.
+  on a non-TomTom map is unresolved. This is not legally cleared. The owner decided on
+  2026-12-06 that this does not block deploying a temporary interview assessment; the
+  attribution in the app stays.
 - **Open-Meteo:** the free API is for non-commercial use only.
 
 Details: [attribution and terms review](../docs/research/attribution-and-terms.md).

@@ -135,7 +135,16 @@ Outcome, measured in Chromium with test fixtures:
 - With live calm weather every stretch is still Low at every hour, so the band does not change
   colour. That is the correct picture, and the summary now says so.
 
+## Deployment
+
+Decided by the owner on 2026-12-06. The frontend is on Vercel (project
+`spotter-weather-routing`, root `frontend/`) and calls the existing Render API; the backend
+stays on Render and the TomTom key stays there. TomTom's terms were not reviewed further: this
+is a temporary interview assessment, so the owner chose not to wait for that. Provider
+attribution stays in the app. Settings and the reason for the overridden install and build
+commands are in the [frontend README](../../../frontend/README.md#deploying-to-vercel-done-2026-12-06).
+
 ## Not decided
 
-Public deployment. It waits on the owner's review of TomTom's terms
-([attribution and terms](../../research/attribution-and-terms.md)).
+Whether the app is ever opened beyond the assessment. That would need the TomTom terms read
+first ([attribution and terms](../../research/attribution-and-terms.md)).
